@@ -1,0 +1,348 @@
+import { and, desc, eq } from "drizzle-orm";
+import { db } from "@/db";
+import {
+  activities,
+  appointments,
+  clients,
+  conversations,
+  invoices,
+  messages,
+  orders,
+  tasks,
+  type OrderItem,
+} from "@/db/schema";
+import type { ResourceName } from "@/lib/types";
+
+export type Body = Record<string, unknown>;
+
+const text = (value: unknown, fallback = "") => (typeof value === "string" ? value.trim() : fallback);
+const money = (value: unknown, fallback = "0") => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? String(Math.max(0, parsed)) : fallback;
+};
+const integer = (value: unknown, fallback = 0) => {
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? Math.max(0, Math.round(parsed)) : fallback;
+};
+const date = (value: unknown, fallback?: Date) => {
+  if (!value) return fallback;
+  const parsed = new Date(String(value));
+  return Number.isNaN(parsed.getTime()) ? fallback : parsed;
+};
+const items = (value: unknown): OrderItem[] => {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((item) => {
+      const row = item as Record<string, unknown>;
+      return {
+        description: text(row.description),
+        quantity: Math.max(1, Number(row.quantity) || 1),
+        unitPrice: Math.max(0, Number(row.unitPrice) || 0),
+      };
+    })
+    .filter((item) => item.description);
+};
+
+function required(value: string, label: string) {
+  if (!value) throw new Error(`حقل ${label} مطلوب`);
+  return value;
+}
+
+export function isResource(value: string): value is ResourceName {
+  return ["clients", "orders", "invoices", "conversations", "appointments", "tasks"].includes(value);
+}
+
+export async function logActivity(
+  companyId: string,
+  type: string,
+  title: string,
+  description = "",
+  isAi = false,
+  actor = "المدير الذكي",
+) {
+  await db.insert(activities).values({ companyId, type, title, description, isAi, actor });
+}
+
+async function nextDocumentNumber(companyId: string, kind: string) {
+  const rows = await db
+    .select({ number: invoices.documentNumber })
+    .from(invoices)
+    .where(eq(invoices.companyId, companyId));
+  const prefix = kind === "quote" ? "QUO-" : "INV-";
+  const highest = rows
+    .filter((row) => row.number.startsWith(prefix))
+    .reduce((max, row) => Math.max(max, Number(row.number.replace(prefix, "")) || 0), 0);
+  return `${prefix}${highest + 1}`;
+}
+
+async function nextOrderNumber(companyId: string) {
+  const rows = await db.select({ number: orders.orderNumber }).from(orders).where(eq(orders.companyId, companyId));
+  const highest = rows.reduce((max, row) => Math.max(max, Number(row.number.replace("ORD-", "")) || 0), 0);
+  return `ORD-${highest + 1}`;
+}
+
+export async function listResource(resource: ResourceName, companyId: string) {
+  switch (resource) {
+    case "clients":
+      return db.select().from(clients).where(eq(clients.companyId, companyId)).orderBy(desc(clients.updatedAt));
+    case "orders":
+      return db.select().from(orders).where(eq(orders.companyId, companyId)).orderBy(desc(orders.createdAt));
+    case "invoices":
+      return db.select().from(invoices).where(eq(invoices.companyId, companyId)).orderBy(desc(invoices.createdAt));
+    case "conversations":
+      return db.select().from(conversations).where(eq(conversations.companyId, companyId)).orderBy(desc(conversations.lastMessageAt));
+    case "appointments":
+      return db.select().from(appointments).where(eq(appointments.companyId, companyId)).orderBy(appointments.startsAt);
+    case "tasks":
+      return db.select().from(tasks).where(eq(tasks.companyId, companyId)).orderBy(tasks.dueAt);
+  }
+}
+
+export async function createResource(resource: ResourceName, companyId: string, body: Body) {
+  switch (resource) {
+    case "clients": {
+      const [record] = await db.insert(clients).values({
+        companyId,
+        name: required(text(body.name), "اسم جهة الاتصال"),
+        companyName: required(text(body.companyName), "اسم الشركة"),
+        email: text(body.email),
+        phone: text(body.phone),
+        segment: text(body.segment, "standard"),
+        status: text(body.status, "lead"),
+        lifetimeValue: money(body.lifetimeValue),
+        notes: text(body.notes),
+        lastContactAt: date(body.lastContactAt, new Date()),
+      }).returning();
+      await logActivity(companyId, "client", `إضافة العميل ${record.companyName}`, "أُنشئ ملف العميل من لوحة إدارة العملاء.", false, "فريق العمل");
+      return record;
+    }
+    case "orders": {
+      const orderItems = items(body.items);
+      const calculated = orderItems.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+      const [record] = await db.insert(orders).values({
+        companyId,
+        clientId: text(body.clientId) || null,
+        orderNumber: text(body.orderNumber) || (await nextOrderNumber(companyId)),
+        title: required(text(body.title), "عنوان الطلب"),
+        status: text(body.status, "new"),
+        amount: money(body.amount, String(calculated)),
+        channel: text(body.channel, "web"),
+        dueDate: date(body.dueDate) ?? null,
+        assignedTo: text(body.assignedTo, "غير معيّن"),
+        items: orderItems,
+        notes: text(body.notes),
+      }).returning();
+      await logActivity(companyId, "order", `طلب جديد ${record.orderNumber}`, record.title, false, "فريق العمل");
+      return record;
+    }
+    case "invoices": {
+      const documentItems = items(body.items);
+      const calculated = documentItems.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+      const subtotal = money(body.subtotal, String(calculated));
+      const tax = money(body.tax, String(Number(subtotal) * 0.15));
+      const total = money(body.total, String(Number(subtotal) + Number(tax)));
+      const kind = text(body.kind, "invoice");
+      const paidAmount = money(body.paidAmount);
+      const dueDate = date(body.dueDate, new Date(Date.now() + 14 * 86400000))!;
+      let status = text(body.status, "draft");
+      if (kind === "invoice" && Number(paidAmount) >= Number(total) && Number(total) > 0) status = "paid";
+      else if (kind === "invoice" && Number(paidAmount) > 0) status = "partially_paid";
+      else if (kind === "invoice" && status !== "draft" && dueDate < new Date()) status = "overdue";
+      const [record] = await db.insert(invoices).values({
+        companyId,
+        clientId: text(body.clientId) || null,
+        orderId: text(body.orderId) || null,
+        documentNumber: text(body.documentNumber) || (await nextDocumentNumber(companyId, kind)),
+        kind,
+        status,
+        subtotal,
+        tax,
+        total,
+        paidAmount,
+        issueDate: date(body.issueDate, new Date()),
+        dueDate,
+        paymentMethod: text(body.paymentMethod, "تحويل بنكي"),
+        notes: text(body.notes),
+        items: documentItems,
+      }).returning();
+      await logActivity(companyId, kind, `${kind === "quote" ? "إنشاء عرض السعر" : "إنشاء المستند"} ${record.documentNumber}`, `الإجمالي ${record.total} ${text(body.currency, "SAR")}`, false, "فريق العمل");
+      return record;
+    }
+    case "conversations": {
+      const [record] = await db.insert(conversations).values({
+        companyId,
+        clientId: required(text(body.clientId), "العميل"),
+        channel: text(body.channel, "whatsapp"),
+        subject: required(text(body.subject), "موضوع المحادثة"),
+        status: text(body.status, "open"),
+        priority: text(body.priority, "normal"),
+        assignee: text(body.assignee, "المساعد الذكي"),
+        unreadCount: 0,
+      }).returning();
+      const initialMessage = text(body.initialMessage);
+      if (initialMessage) {
+        await db.insert(messages).values({ conversationId: record.id, direction: "outbound", senderName: "فريق العمل", body: initialMessage, language: /[\u0600-\u06FF]/.test(initialMessage) ? "ar" : "en" });
+      }
+      return record;
+    }
+    case "appointments": {
+      const startsAt = date(body.startsAt);
+      const endsAt = date(body.endsAt);
+      if (!startsAt || !endsAt) throw new Error("وقت البداية والنهاية مطلوبان");
+      if (endsAt <= startsAt) throw new Error("وقت النهاية يجب أن يكون بعد البداية");
+      const [record] = await db.insert(appointments).values({
+        companyId,
+        clientId: text(body.clientId) || null,
+        title: required(text(body.title), "عنوان الموعد"),
+        type: text(body.type, "meeting"),
+        startsAt,
+        endsAt,
+        staffName: required(text(body.staffName), "الموظف المسؤول"),
+        status: text(body.status, "scheduled"),
+        location: text(body.location, "عن بُعد"),
+        notes: text(body.notes),
+      }).returning();
+      return record;
+    }
+    case "tasks": {
+      const [record] = await db.insert(tasks).values({
+        companyId,
+        title: required(text(body.title), "عنوان المهمة"),
+        description: text(body.description),
+        category: text(body.category, "general"),
+        priority: text(body.priority, "normal"),
+        status: text(body.status, "open"),
+        dueAt: date(body.dueAt, new Date(Date.now() + 86400000))!,
+        relatedType: text(body.relatedType),
+        relatedId: text(body.relatedId) || null,
+        assignedTo: text(body.assignedTo, "المدير"),
+        source: text(body.source, "manual"),
+      }).returning();
+      return record;
+    }
+  }
+}
+
+export async function updateResource(resource: ResourceName, companyId: string, id: string, body: Body) {
+  const updatedAt = new Date();
+  switch (resource) {
+    case "clients": {
+      const [record] = await db.update(clients).set({
+        ...(body.name !== undefined ? { name: required(text(body.name), "اسم جهة الاتصال") } : {}),
+        ...(body.companyName !== undefined ? { companyName: required(text(body.companyName), "اسم الشركة") } : {}),
+        ...(body.email !== undefined ? { email: text(body.email) } : {}),
+        ...(body.phone !== undefined ? { phone: text(body.phone) } : {}),
+        ...(body.segment !== undefined ? { segment: text(body.segment) } : {}),
+        ...(body.status !== undefined ? { status: text(body.status) } : {}),
+        ...(body.lifetimeValue !== undefined ? { lifetimeValue: money(body.lifetimeValue) } : {}),
+        ...(body.notes !== undefined ? { notes: text(body.notes) } : {}),
+        ...(body.lastContactAt !== undefined ? { lastContactAt: date(body.lastContactAt, updatedAt) } : {}),
+        updatedAt,
+      }).where(and(eq(clients.id, id), eq(clients.companyId, companyId))).returning();
+      return record;
+    }
+    case "orders": {
+      const orderItems = body.items !== undefined ? items(body.items) : undefined;
+      const calculated = orderItems?.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+      const [record] = await db.update(orders).set({
+        ...(body.clientId !== undefined ? { clientId: text(body.clientId) || null } : {}),
+        ...(body.title !== undefined ? { title: required(text(body.title), "عنوان الطلب") } : {}),
+        ...(body.status !== undefined ? { status: text(body.status) } : {}),
+        ...(body.amount !== undefined || calculated !== undefined ? { amount: money(body.amount, String(calculated ?? 0)) } : {}),
+        ...(body.channel !== undefined ? { channel: text(body.channel) } : {}),
+        ...(body.dueDate !== undefined ? { dueDate: date(body.dueDate) ?? null } : {}),
+        ...(body.assignedTo !== undefined ? { assignedTo: text(body.assignedTo) } : {}),
+        ...(orderItems !== undefined ? { items: orderItems } : {}),
+        ...(body.notes !== undefined ? { notes: text(body.notes) } : {}),
+        updatedAt,
+      }).where(and(eq(orders.id, id), eq(orders.companyId, companyId))).returning();
+      return record;
+    }
+    case "invoices": {
+      const current = await db.select().from(invoices).where(and(eq(invoices.id, id), eq(invoices.companyId, companyId))).limit(1);
+      if (!current[0]) return undefined;
+      const documentItems = body.items !== undefined ? items(body.items) : current[0].items;
+      const calculated = documentItems.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+      const subtotal = body.subtotal !== undefined ? money(body.subtotal) : body.items !== undefined ? String(calculated) : current[0].subtotal;
+      const tax = body.tax !== undefined ? money(body.tax) : body.subtotal !== undefined ? String(Number(subtotal) * 0.15) : current[0].tax;
+      const total = body.total !== undefined ? money(body.total) : body.subtotal !== undefined || body.tax !== undefined || body.items !== undefined ? String(Number(subtotal) + Number(tax) || calculated * 1.15) : current[0].total;
+      const paidAmount = body.paidAmount !== undefined ? money(body.paidAmount) : current[0].paidAmount;
+      const dueDate = body.dueDate !== undefined ? date(body.dueDate, new Date(current[0].dueDate))! : current[0].dueDate;
+      const kind = body.kind !== undefined ? text(body.kind) : current[0].kind;
+      let status = body.status !== undefined ? text(body.status) : current[0].status;
+      if (kind === "invoice" && Number(paidAmount) >= Number(total) && Number(total) > 0) status = "paid";
+      else if (kind === "invoice" && Number(paidAmount) > 0) status = "partially_paid";
+      else if (kind === "invoice" && status !== "draft" && dueDate < new Date()) status = "overdue";
+      const [record] = await db.update(invoices).set({
+        ...(body.clientId !== undefined ? { clientId: text(body.clientId) || null } : {}),
+        ...(body.orderId !== undefined ? { orderId: text(body.orderId) || null } : {}),
+        kind,
+        ...(current[0].kind === "quote" && kind === "invoice" ? { documentNumber: await nextDocumentNumber(companyId, "invoice") } : {}),
+        status,
+        subtotal,
+        tax,
+        total,
+        paidAmount,
+        ...(body.issueDate !== undefined ? { issueDate: date(body.issueDate, new Date(current[0].issueDate)) } : {}),
+        dueDate,
+        ...(body.paymentMethod !== undefined ? { paymentMethod: text(body.paymentMethod) } : {}),
+        ...(body.notes !== undefined ? { notes: text(body.notes) } : {}),
+        items: documentItems,
+        ...(body.documentNumber !== undefined ? { documentNumber: text(body.documentNumber) } : {}),
+        updatedAt,
+      }).where(and(eq(invoices.id, id), eq(invoices.companyId, companyId))).returning();
+      return record;
+    }
+    case "conversations": {
+      const [record] = await db.update(conversations).set({
+        ...(body.clientId !== undefined ? { clientId: text(body.clientId) || null } : {}),
+        ...(body.channel !== undefined ? { channel: text(body.channel) } : {}),
+        ...(body.subject !== undefined ? { subject: required(text(body.subject), "موضوع المحادثة") } : {}),
+        ...(body.status !== undefined ? { status: text(body.status) } : {}),
+        ...(body.priority !== undefined ? { priority: text(body.priority) } : {}),
+        ...(body.assignee !== undefined ? { assignee: text(body.assignee) } : {}),
+        ...(body.unreadCount !== undefined ? { unreadCount: integer(body.unreadCount) } : {}),
+      }).where(and(eq(conversations.id, id), eq(conversations.companyId, companyId))).returning();
+      return record;
+    }
+    case "appointments": {
+      const current = await db.select().from(appointments).where(and(eq(appointments.id, id), eq(appointments.companyId, companyId))).limit(1);
+      if (!current[0]) return undefined;
+      const startsAt = body.startsAt !== undefined ? date(body.startsAt, new Date(current[0].startsAt))! : new Date(current[0].startsAt);
+      const endsAt = body.endsAt !== undefined ? date(body.endsAt, new Date(current[0].endsAt))! : new Date(current[0].endsAt);
+      if (endsAt <= startsAt) throw new Error("وقت النهاية يجب أن يكون بعد البداية");
+      const [record] = await db.update(appointments).set({
+        ...(body.clientId !== undefined ? { clientId: text(body.clientId) || null } : {}),
+        ...(body.title !== undefined ? { title: required(text(body.title), "عنوان الموعد") } : {}),
+        ...(body.type !== undefined ? { type: text(body.type) } : {}),
+        ...(startsAt ? { startsAt } : {}),
+        ...(endsAt ? { endsAt } : {}),
+        ...(body.staffName !== undefined ? { staffName: required(text(body.staffName), "الموظف المسؤول") } : {}),
+        ...(body.status !== undefined ? { status: text(body.status) } : {}),
+        ...(body.location !== undefined ? { location: text(body.location) } : {}),
+        ...(body.notes !== undefined ? { notes: text(body.notes) } : {}),
+        updatedAt,
+      }).where(and(eq(appointments.id, id), eq(appointments.companyId, companyId))).returning();
+      return record;
+    }
+    case "tasks": {
+      const [record] = await db.update(tasks).set({
+        ...(body.title !== undefined ? { title: required(text(body.title), "عنوان المهمة") } : {}),
+        ...(body.description !== undefined ? { description: text(body.description) } : {}),
+        ...(body.category !== undefined ? { category: text(body.category) } : {}),
+        ...(body.priority !== undefined ? { priority: text(body.priority) } : {}),
+        ...(body.status !== undefined ? { status: text(body.status) } : {}),
+        ...(body.dueAt !== undefined ? { dueAt: date(body.dueAt, updatedAt) } : {}),
+        ...(body.assignedTo !== undefined ? { assignedTo: text(body.assignedTo) } : {}),
+        updatedAt,
+      }).where(and(eq(tasks.id, id), eq(tasks.companyId, companyId))).returning();
+      return record;
+    }
+  }
+}
+
+export async function deleteResource(resource: ResourceName, companyId: string, id: string) {
+  const table = { clients, orders, invoices, conversations, appointments, tasks }[resource];
+  const rows = await db.delete(table).where(and(eq(table.id, id), eq(table.companyId, companyId))).returning({ id: table.id });
+  return rows[0];
+}
