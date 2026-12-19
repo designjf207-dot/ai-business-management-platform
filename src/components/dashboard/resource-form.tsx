@@ -1,0 +1,144 @@
+"use client";
+
+import { useMemo, useState, type FormEvent } from "react";
+import { Plus, Trash2 } from "lucide-react";
+import { Button, Modal } from "@/components/ui";
+import { toLocalInput } from "@/lib/utils";
+import type { OrderItem } from "@/db/schema";
+import type { ResourceName } from "@/lib/types";
+import { useWorkspace, type AnyRecord } from "./workspace-context";
+
+export type FormState = { resource: ResourceName; record?: AnyRecord; preset?: Record<string, unknown> };
+
+const titles: Record<ResourceName, [string, string]> = {
+  clients: ["إضافة عميل", "تعديل ملف العميل"],
+  orders: ["إنشاء طلب", "تعديل الطلب"],
+  invoices: ["إنشاء مستند مالي", "تعديل المستند"],
+  conversations: ["محادثة جديدة", "تعديل المحادثة"],
+  appointments: ["موعد جديد", "تعديل الموعد"],
+  tasks: ["مهمة جديدة", "تعديل المهمة"],
+};
+
+export function ResourceForm() {
+  const { formState, closeForm } = useWorkspace();
+  if (!formState) return null;
+  const title = titles[formState.resource][formState.record ? 1 : 0];
+  return <Modal open onClose={closeForm} title={title} description="تُحفظ التغييرات مباشرة في مساحة شركتك." wide={["orders", "invoices"].includes(formState.resource)}><InnerForm key={`${formState.resource}-${formState.record?.id || "new"}-${JSON.stringify(formState.preset || {})}`} state={formState} /></Modal>;
+}
+
+function InnerForm({ state }: { state: FormState }) {
+  const { data, save, closeForm } = useWorkspace();
+  const record: AnyRecord = state.record || { id: "" };
+  const preset: Record<string, unknown> = state.preset || {};
+  const value = (key: string, fallback: unknown = "") => record[key] ?? preset[key] ?? fallback;
+  const [formNow] = useState(() => Date.now());
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [lineItems, setLineItems] = useState<OrderItem[]>(() => {
+    const existing = value("items", []) as OrderItem[];
+    return existing.length ? existing : [{ description: "", quantity: 1, unitPrice: 0 }];
+  });
+  const subtotal = useMemo(() => lineItems.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0), [lineItems]);
+  const resource = state.resource;
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    const form = new FormData(event.currentTarget);
+    const values = Object.fromEntries(form) as Record<string, unknown>;
+    if (resource === "orders" || resource === "invoices") {
+      values.items = lineItems.filter((item) => item.description.trim());
+      if (resource === "orders") values.amount = subtotal || Number(values.amount || 0);
+      else {
+        values.subtotal = subtotal;
+        values.tax = subtotal * (Number(values.taxRate || 15) / 100);
+        values.total = subtotal + Number(values.tax);
+        delete values.taxRate;
+      }
+    }
+    try {
+      await save(resource, values, state.record?.id);
+      closeForm();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "تعذر الحفظ");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function updateItem(index: number, key: keyof OrderItem, input: string) {
+    setLineItems((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, [key]: key === "description" ? input : Math.max(key === "quantity" ? 1 : 0, Number(input) || 0) } : item));
+  }
+
+  const clientOptions = <select name="clientId" className="input" defaultValue={String(value("clientId", ""))} required={resource === "conversations"}><option value="">اختر العميل</option>{data.clients.map((client) => <option key={client.id} value={client.id}>{client.companyName} — {client.name}</option>)}</select>;
+
+  return (
+    <form onSubmit={submit} className="space-y-5 p-5 sm:p-6">
+      {resource === "clients" && <>
+        <div className="grid gap-4 sm:grid-cols-2"><Field label="اسم جهة الاتصال" name="name" defaultValue={value("name")} required /><Field label="اسم الشركة / النشاط" name="companyName" defaultValue={value("companyName")} required /></div>
+        <div className="grid gap-4 sm:grid-cols-2"><Field label="البريد الإلكتروني" name="email" type="email" defaultValue={value("email")} /><Field label="رقم التواصل" name="phone" defaultValue={value("phone")} /></div>
+        <div className="grid gap-4 sm:grid-cols-3"><Select label="حالة العميل" name="status" defaultValue={value("status", "lead")} options={{ lead: "عميل محتمل", active: "نشط", at_risk: "يحتاج متابعة" }} /><Select label="التصنيف" name="segment" defaultValue={value("segment", "standard")} options={{ standard: "عادي", vip: "مميز" }} /><Field label="قيمة التعاملات (ر.س)" name="lifetimeValue" type="number" defaultValue={value("lifetimeValue", 0)} /></div>
+        <Area label="ملاحظات الحساب" name="notes" defaultValue={value("notes")} placeholder="تفضيلات العميل، الاتفاقات، وما يجب أن يعرفه الفريق..." />
+      </>}
+
+      {resource === "orders" && <>
+        <Field label="عنوان الطلب" name="title" defaultValue={value("title")} placeholder="مثال: حملة إطلاق المتجر" required />
+        <div className="grid gap-4 sm:grid-cols-2"><div><label className="label">العميل</label>{clientOptions}</div><Select label="حالة التنفيذ" name="status" defaultValue={value("status", "new")} options={{ new: "جديد", confirmed: "مؤكد", in_progress: "قيد التنفيذ", completed: "مكتمل", cancelled: "ملغي" }} /></div>
+        <div className="grid gap-4 sm:grid-cols-3"><Select label="قناة الطلب" name="channel" defaultValue={value("channel", "web")} options={{ web: "الموقع", whatsapp: "واتساب", email: "البريد", instagram: "إنستغرام", phone: "هاتف" }} /><Field label="موعد التسليم" name="dueDate" type="datetime-local" defaultValue={toLocalInput(value("dueDate") as string)} /><Field label="المسؤول" name="assignedTo" defaultValue={value("assignedTo", "غير معيّن")} /></div>
+        <LineItems items={lineItems} updateItem={updateItem} setItems={setLineItems} subtotal={subtotal} />
+        <Area label="ملاحظات التنفيذ" name="notes" defaultValue={value("notes")} />
+      </>}
+
+      {resource === "invoices" && <>
+        <div className="grid gap-4 sm:grid-cols-2"><Select label="نوع المستند" name="kind" defaultValue={value("kind", "invoice")} options={{ invoice: "فاتورة ضريبية", quote: "عرض سعر" }} /><div><label className="label">العميل</label>{clientOptions}</div></div>
+        <div className="grid gap-4 sm:grid-cols-3"><Select label="الحالة" name="status" defaultValue={value("status", "draft")} options={{ draft: "مسودة", sent: "مُرسل", paid: "مدفوع", partially_paid: "مدفوع جزئياً", overdue: "متأخر", accepted: "مقبول", rejected: "مرفوض" }} /><Field label="تاريخ الإصدار" name="issueDate" type="datetime-local" defaultValue={toLocalInput(value("issueDate", new Date(formNow)) as string)} required /><Field label="الاستحقاق / صلاحية العرض" name="dueDate" type="datetime-local" defaultValue={toLocalInput(value("dueDate", new Date(formNow + 14 * 86400000)) as string)} required /></div>
+        <LineItems items={lineItems} updateItem={updateItem} setItems={setLineItems} subtotal={subtotal} tax />
+        <div className="grid gap-4 sm:grid-cols-3"><Field label="نسبة الضريبة %" name="taxRate" type="number" defaultValue={15} /><Field label="المبلغ المدفوع" name="paidAmount" type="number" defaultValue={value("paidAmount", 0)} /><Select label="طريقة السداد" name="paymentMethod" defaultValue={value("paymentMethod", "تحويل بنكي")} options={{ "تحويل بنكي": "تحويل بنكي", "مدى": "مدى", "بطاقة ائتمانية": "بطاقة ائتمانية", "نقدي": "نقدي" }} /></div>
+        <Area label="الشروط والملاحظات" name="notes" defaultValue={value("notes")} placeholder="شروط السداد، صلاحية العرض، أو نطاق التسليم..." />
+      </>}
+
+      {resource === "appointments" && <>
+        <Field label="عنوان الموعد" name="title" defaultValue={value("title")} placeholder="مثال: مراجعة الحملة مع العميل" required />
+        <div className="grid gap-4 sm:grid-cols-2"><div><label className="label">العميل</label>{clientOptions}</div><Select label="نوع الموعد" name="type" defaultValue={value("type", "meeting")} options={{ meeting: "اجتماع", discovery: "مكالمة اكتشاف", review: "مراجعة", approval: "اعتماد", workshop: "ورشة عمل", shoot: "تصوير", follow_up: "متابعة", delivery: "تسليم" }} /></div>
+        <div className="grid gap-4 sm:grid-cols-2"><Field label="البداية" name="startsAt" type="datetime-local" defaultValue={toLocalInput(value("startsAt", new Date(formNow + 86400000)) as string)} required /><Field label="النهاية" name="endsAt" type="datetime-local" defaultValue={toLocalInput(value("endsAt", new Date(formNow + 90000000)) as string)} required /></div>
+        <div className="grid gap-4 sm:grid-cols-3"><Field label="الموظف المسؤول" name="staffName" defaultValue={value("staffName")} required /><Field label="المكان / الرابط" name="location" defaultValue={value("location", "عن بُعد")} /><Select label="الحالة" name="status" defaultValue={value("status", "scheduled")} options={{ scheduled: "مجدول", completed: "مكتمل", cancelled: "ملغي" }} /></div>
+        <Area label="أجندة وملاحظات" name="notes" defaultValue={value("notes")} />
+      </>}
+
+      {resource === "tasks" && <>
+        <Field label="عنوان المهمة" name="title" defaultValue={value("title")} required />
+        <Area label="التفاصيل" name="description" defaultValue={value("description")} />
+        <div className="grid gap-4 sm:grid-cols-2"><Select label="الأولوية" name="priority" defaultValue={value("priority", "normal")} options={{ low: "منخفضة", normal: "عادية", high: "عالية", urgent: "عاجلة" }} /><Select label="الحالة" name="status" defaultValue={value("status", "open")} options={{ open: "مفتوحة", in_progress: "قيد التنفيذ", done: "منجزة" }} /></div>
+        <div className="grid gap-4 sm:grid-cols-3"><Select label="التصنيف" name="category" defaultValue={value("category", "general")} options={{ general: "عام", collections: "تحصيل", sales: "مبيعات", delivery: "تسليم", operations: "عمليات", reporting: "تقارير" }} /><Field label="الموعد" name="dueAt" type="datetime-local" defaultValue={toLocalInput(value("dueAt", new Date(formNow + 86400000)) as string)} required /><Field label="المسؤول" name="assignedTo" defaultValue={value("assignedTo", "المدير")} /></div>
+      </>}
+
+      {resource === "conversations" && <>
+        <div><label className="label">العميل</label>{clientOptions}</div>
+        <Field label="موضوع المحادثة" name="subject" defaultValue={value("subject")} required />
+        <div className="grid gap-4 sm:grid-cols-3"><Select label="القناة" name="channel" defaultValue={value("channel", "whatsapp")} options={{ whatsapp: "واتساب", email: "البريد", instagram: "إنستغرام", web: "الموقع" }} /><Select label="الأولوية" name="priority" defaultValue={value("priority", "normal")} options={{ low: "منخفضة", normal: "عادية", high: "عالية", urgent: "عاجلة" }} /><Field label="المسؤول" name="assignee" defaultValue={value("assignee", "المساعد الذكي")} /></div>
+        {!state.record && <Area label="الرسالة الأولى (اختياري)" name="initialMessage" defaultValue="" placeholder="اكتب رسالة افتتاحية للعميل..." />}
+        {state.record && <Select label="الحالة" name="status" defaultValue={value("status", "open")} options={{ open: "مفتوحة", pending: "بانتظار العميل", resolved: "تم الحل" }} />}
+      </>}
+
+      {error && <p className="rounded-xl bg-[#fff2ee] px-4 py-3 text-sm text-[#a84737]">{error}</p>}
+      <div className="flex items-center justify-end gap-2 border-t border-line pt-4"><Button type="button" variant="ghost" onClick={closeForm}>إلغاء</Button><Button type="submit" loading={saving}>{state.record ? "حفظ التعديلات" : "إنشاء وحفظ"}</Button></div>
+    </form>
+  );
+}
+
+function Field({ label, name, type = "text", defaultValue, required, placeholder }: { label: string; name: string; type?: string; defaultValue?: unknown; required?: boolean; placeholder?: string }) {
+  return <div><label className="label" htmlFor={`field-${name}`}>{label}</label><input className={`input ${type === "number" || type === "email" ? "ltr" : ""}`} id={`field-${name}`} name={name} type={type} defaultValue={String(defaultValue ?? "")} required={required} placeholder={placeholder} min={type === "number" ? 0 : undefined} step={type === "number" ? "0.01" : undefined} /></div>;
+}
+
+function Select({ label, name, defaultValue, options }: { label: string; name: string; defaultValue?: unknown; options: Record<string, string> }) {
+  return <div><label className="label" htmlFor={`field-${name}`}>{label}</label><select className="input" id={`field-${name}`} name={name} defaultValue={String(defaultValue ?? "")}>{Object.entries(options).map(([key, text]) => <option value={key} key={key}>{text}</option>)}</select></div>;
+}
+
+function Area({ label, name, defaultValue, placeholder }: { label: string; name: string; defaultValue?: unknown; placeholder?: string }) {
+  return <div><label className="label" htmlFor={`field-${name}`}>{label}</label><textarea className="input min-h-24 resize-y" id={`field-${name}`} name={name} defaultValue={String(defaultValue ?? "")} placeholder={placeholder} /></div>;
+}
+
+function LineItems({ items, updateItem, setItems, subtotal, tax = false }: { items: OrderItem[]; updateItem: (index: number, key: keyof OrderItem, value: string) => void; setItems: React.Dispatch<React.SetStateAction<OrderItem[]>>; subtotal: number; tax?: boolean }) {
+  return <div className="rounded-2xl border border-line bg-[#f8faf7] p-4"><div className="mb-3 flex items-center justify-between"><span className="text-sm font-bold">بنود المستند</span><Button type="button" size="sm" variant="ghost" onClick={() => setItems((current) => [...current, { description: "", quantity: 1, unitPrice: 0 }])}><Plus size={14} />إضافة بند</Button></div><div className="space-y-2">{items.map((item, index) => <div key={index} className="grid grid-cols-[1fr_64px_100px_32px] items-center gap-2"><input className="input bg-white" value={item.description} onChange={(event) => updateItem(index, "description", event.target.value)} placeholder="وصف الخدمة أو المنتج" aria-label={`وصف البند ${index + 1}`} required /><input className="input ltr bg-white px-2" type="number" min={1} value={item.quantity} onChange={(event) => updateItem(index, "quantity", event.target.value)} aria-label="الكمية" /><input className="input ltr bg-white px-2" type="number" min={0} value={item.unitPrice} onChange={(event) => updateItem(index, "unitPrice", event.target.value)} aria-label="سعر الوحدة" /><button type="button" className="p-2 text-[#a2aaa4] hover:text-[#bd4c3b]" onClick={() => setItems((current) => current.length === 1 ? current : current.filter((_, itemIndex) => itemIndex !== index))} aria-label="حذف البند"><Trash2 size={15} /></button></div>)}</div><div className="mt-4 flex justify-end border-t border-line pt-3"><div className="min-w-56 space-y-1 text-xs"><div className="flex justify-between text-[#748078]"><span>المجموع الفرعي</span><span className="ltr font-semibold">{subtotal.toLocaleString("en-US")} SAR</span></div>{tax && <><div className="flex justify-between text-[#748078]"><span>الضريبة</span><span>تُحسب حسب النسبة أدناه</span></div><div className="flex justify-between pt-1 text-sm font-bold text-ink"><span>الإجمالي قبل الضريبة</span><span className="ltr">{subtotal.toLocaleString("en-US")} SAR</span></div></>}</div></div></div>;
+}
