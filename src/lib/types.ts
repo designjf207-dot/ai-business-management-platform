@@ -1,0 +1,75 @@
+import type {
+  activities,
+  appointments,
+  assistantLogs,
+  clients,
+  companies,
+  conversations,
+  invoices,
+  messages,
+  orders,
+  tasks,
+} from "@/db/schema";
+
+export type Company = typeof companies.$inferSelect;
+export type Client = typeof clients.$inferSelect;
+export type Order = typeof orders.$inferSelect;
+export type Invoice = typeof invoices.$inferSelect;
+export type Conversation = typeof conversations.$inferSelect;
+export type Message = typeof messages.$inferSelect;
+export type Appointment = typeof appointments.$inferSelect;
+export type Task = typeof tasks.$inferSelect;
+export type Activity = typeof activities.$inferSelect;
+export type AssistantLog = typeof assistantLogs.$inferSelect;
+
+export type SafeUser = {
+  id: string;
+  companyId: string;
+  name: string;
+  email: string;
+  role: string;
+  title: string;
+  language: string;
+  createdAt: Date;
+};
+
+export type WorkspaceData = {
+  user: SafeUser;
+  company: Company;
+  clients: Client[];
+  orders: Order[];
+  invoices: Invoice[];
+  conversations: Conversation[];
+  messages: Message[];
+  appointments: Appointment[];
+  tasks: Task[];
+  activities: Activity[];
+  assistantLogs: AssistantLog[];
+  integrations: {
+    inbox: boolean;
+    outbox: boolean;
+    reminders: boolean;
+    openAI: boolean;
+  };
+};
+
+export type ResourceName =
+  | "clients"
+  | "orders"
+  | "invoices"
+  | "conversations"
+  | "appointments"
+  | "tasks";
+
+export type Section =
+  | "overview"
+  | "inbox"
+  | "clients"
+  | "orders"
+  | "billing"
+  | "calendar"
+  | "tasks"
+  | "reports"
+  | "settings";
+
+export const numberValue = (value: string | number) => Number(value || 0);
