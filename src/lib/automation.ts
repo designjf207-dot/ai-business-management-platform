@@ -3,6 +3,7 @@ import { db } from "@/db";
 import { clients, companies, invoices, tasks } from "@/db/schema";
 import { logActivity } from "@/lib/resource-service";
 import { formatMoney } from "@/lib/utils";
+import { isWhatsAppConfigured, sendWhatsAppText } from "@/lib/whatsapp";
 
 export async function runAutomation(companyId: string) {
   const [company] = await db.select().from(companies).where(eq(companies.id, companyId)).limit(1);
@@ -42,7 +43,22 @@ export async function runAutomation(companyId: string) {
     }
     let deliveryTitle = `تجهيز تذكير ${invoice.documentNumber}`;
     let deliveryDescription = `${client?.companyName || "العميل"} — تم إنشاء متابعة داخلية بالرصيد المستحق. الإرسال الخارجي يتطلب ربط قناة.`;
-    if (webhook) {
+    if (!webhook && isWhatsAppConfigured() && process.env.WHATSAPP_AUTO_REMINDERS === "true" && client?.phone) {
+      const reminderText =
+        company.reminderTone === "formal"
+          ? `تذكير رسمي بشأن الفاتورة رقم ${invoice.documentNumber} بمبلغ متبقٍ قدره ${formatMoney(balance, company.currency)}. يُرجى تأكيد السداد أو مشاركة إيصال التحويل.`
+          : `أهلاً ${client.name || ""}، نود تذكيركم بلطف بالفاتورة رقم ${invoice.documentNumber} والرصيد المتبقي ${formatMoney(balance, company.currency)}. إذا تم التحويل بالفعل نرجو مشاركة الإشعار لتحديث الحساب.`;
+      const waResult = await sendWhatsAppText(client.phone, reminderText);
+      if (waResult.ok) {
+        delivered += 1;
+        deliveryTitle = `إرسال تذكير واتساب ${invoice.documentNumber}`;
+        deliveryDescription = `${client.companyName} — تم إرسال التذكير مباشرة عبر Meta WhatsApp Cloud API.`;
+      } else {
+        failed += 1;
+        deliveryTitle = `تعذر إرسال تذكير واتساب ${invoice.documentNumber}`;
+        deliveryDescription = `${client.companyName} — بقيت المتابعة الداخلية محفوظة. فشل واتساب: ${waResult.error}.`;
+      }
+    } else if (webhook) {
       try {
         const response = await fetch(webhook, {
           method: "POST",

@@ -3,6 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { clients, conversations, messages } from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
+import { isWhatsAppConfigured, sendWhatsAppText } from "@/lib/whatsapp";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -44,7 +45,22 @@ export async function POST(request: Request, context: Context) {
     }).returning();
     let record = inserted;
     let delivery = "recorded";
-    if (process.env.MESSAGE_WEBHOOK_URL) {
+    if (conversation.channel === "whatsapp" && isWhatsAppConfigured()) {
+      const client = conversation.clientId ? (await db.select().from(clients).where(eq(clients.id, conversation.clientId)).limit(1))[0] : undefined;
+      if (client?.phone) {
+        const waResult = await sendWhatsAppText(client.phone, body);
+        if (waResult.ok) {
+          delivery = "delivered";
+          record = (await db.update(messages).set({ deliveryStatus: "delivered", externalId: waResult.messageId }).where(eq(messages.id, inserted.id)).returning())[0];
+        } else {
+          delivery = "failed";
+          record = (await db.update(messages).set({ deliveryStatus: "failed" }).where(eq(messages.id, inserted.id)).returning())[0];
+        }
+      } else {
+        delivery = "failed";
+        record = (await db.update(messages).set({ deliveryStatus: "failed" }).where(eq(messages.id, inserted.id)).returning())[0];
+      }
+    } else if (process.env.MESSAGE_WEBHOOK_URL) {
       const client = conversation.clientId ? (await db.select().from(clients).where(eq(clients.id, conversation.clientId)).limit(1))[0] : undefined;
       try {
         const response = await fetch(process.env.MESSAGE_WEBHOOK_URL, {

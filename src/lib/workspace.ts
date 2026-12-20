@@ -14,6 +14,7 @@ import {
 } from "@/db/schema";
 import { getAuthContext, safeUser } from "@/lib/auth";
 import { runAutomation } from "@/lib/automation";
+import { isWhatsAppConfigured } from "@/lib/whatsapp";
 import type { WorkspaceData } from "@/lib/types";
 
 export async function getWorkspaceData(): Promise<WorkspaceData | null> {
@@ -46,9 +47,9 @@ export async function getWorkspaceData(): Promise<WorkspaceData | null> {
     activities: activityRows,
     assistantLogs: logRows,
     integrations: {
-      inbox: Boolean(process.env.INBOX_WEBHOOK_TOKEN),
-      outbox: Boolean(process.env.MESSAGE_WEBHOOK_URL),
-      reminders: Boolean(process.env.REMINDER_WEBHOOK_URL),
+      inbox: Boolean(process.env.INBOX_WEBHOOK_TOKEN || process.env.WHATSAPP_VERIFY_TOKEN),
+      outbox: Boolean(process.env.MESSAGE_WEBHOOK_URL || isWhatsAppConfigured()),
+      reminders: Boolean(process.env.REMINDER_WEBHOOK_URL || (isWhatsAppConfigured() && process.env.WHATSAPP_AUTO_REMINDERS === "true")),
       openAI: Boolean(process.env.GEMINI_API_KEY || process.env.OPENROUTER_API_KEY || process.env.OPENAI_API_KEY),
     },
   };
