@@ -25,13 +25,34 @@ function detectLanguage(value: string) {
 const includesAny = (value: string, words: string[]) => words.some((word) => value.includes(word));
 
 async function openAIText(prompt: string, context: string, language: string) {
-  if (!process.env.OPENAI_API_KEY) return null;
+  const openRouterKey = process.env.OPENROUTER_API_KEY;
+  const openAIKey = process.env.OPENAI_API_KEY;
+  const apiKey = openRouterKey || openAIKey;
+  if (!apiKey) return null;
+
+  const isOpenRouter = Boolean(openRouterKey);
+  const endpoint = isOpenRouter
+    ? "https://openrouter.ai/api/v1/chat/completions"
+    : "https://api.openai.com/v1/chat/completions";
+  const model = isOpenRouter
+    ? process.env.OPENROUTER_MODEL || process.env.OPENAI_MODEL || "openai/gpt-4o-mini"
+    : process.env.OPENAI_MODEL || "gpt-4o-mini";
+
   try {
-    const response = await fetch("https://api.openai.com/v1/chat/completions", {
+    const response = await fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+        ...(isOpenRouter
+          ? {
+              "HTTP-Referer": "https://ai-business-management-platform-navy.vercel.app",
+              "X-Title": "Mudir AI Business Manager",
+            }
+          : {}),
+      },
       body: JSON.stringify({
-        model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+        model,
         temperature: 0.3,
         messages: [
           { role: "system", content: `You are Mudir, an operations copilot. Reply in ${({ ar: "clear concise Arabic", fr: "clear concise French", es: "clear concise Spanish", de: "clear concise German", en: "clear concise English" } as Record<string, string>)[language] || "the user's language"}. Use only the supplied company facts. Never claim you sent, paid, deleted, or scheduled anything. If information is missing, say so.` },
