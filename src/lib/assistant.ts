@@ -24,35 +24,50 @@ function detectLanguage(value: string) {
 }
 const includesAny = (value: string, words: string[]) => words.some((word) => value.includes(word));
 
-async function openAIText(prompt: string, context: string, language: string) {
+async function openAIText(prompt: string, context: string, language: string): Promise<{ text: string; engine: "gemini" | "openrouter" | "openai" } | null> {
+  const geminiKey = process.env.GEMINI_API_KEY;
   const openRouterKey = process.env.OPENROUTER_API_KEY;
   const openAIKey = process.env.OPENAI_API_KEY;
-  const apiKey = openRouterKey || openAIKey;
-  if (!apiKey) return null;
 
-  const isOpenRouter = Boolean(openRouterKey);
-  const endpoint = isOpenRouter
-    ? "https://openrouter.ai/api/v1/chat/completions"
-    : "https://api.openai.com/v1/chat/completions";
-  const model = isOpenRouter
-    ? process.env.OPENROUTER_MODEL || process.env.OPENAI_MODEL || "openai/gpt-4o-mini"
-    : process.env.OPENAI_MODEL || "gpt-4o-mini";
+  const provider: { engine: "gemini" | "openrouter" | "openai"; apiKey: string; endpoint: string; model: string; extraHeaders?: Record<string, string> } | null = geminiKey
+    ? {
+        engine: "gemini",
+        apiKey: geminiKey,
+        endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
+        model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
+      }
+    : openRouterKey
+      ? {
+          engine: "openrouter",
+          apiKey: openRouterKey,
+          endpoint: "https://openrouter.ai/api/v1/chat/completions",
+          model: process.env.OPENROUTER_MODEL || process.env.OPENAI_MODEL || "openai/gpt-4o-mini",
+          extraHeaders: {
+            "HTTP-Referer": "https://ai-business-management-platform-navy.vercel.app",
+            "X-Title": "Mudir AI Business Manager",
+          },
+        }
+      : openAIKey
+        ? {
+            engine: "openai",
+            apiKey: openAIKey,
+            endpoint: "https://api.openai.com/v1/chat/completions",
+            model: process.env.OPENAI_MODEL || "gpt-4o-mini",
+          }
+        : null;
+
+  if (!provider) return null;
 
   try {
-    const response = await fetch(endpoint, {
+    const response = await fetch(provider.endpoint, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-        ...(isOpenRouter
-          ? {
-              "HTTP-Referer": "https://ai-business-management-platform-navy.vercel.app",
-              "X-Title": "Mudir AI Business Manager",
-            }
-          : {}),
+        Authorization: `Bearer ${provider.apiKey}`,
+        ...(provider.extraHeaders || {}),
       },
       body: JSON.stringify({
-        model,
+        model: provider.model,
         temperature: 0.3,
         messages: [
           { role: "system", content: `You are Mudir, an operations copilot. Reply in ${({ ar: "clear concise Arabic", fr: "clear concise French", es: "clear concise Spanish", de: "clear concise German", en: "clear concise English" } as Record<string, string>)[language] || "the user's language"}. Use only the supplied company facts. Never claim you sent, paid, deleted, or scheduled anything. If information is missing, say so.` },
@@ -63,7 +78,8 @@ async function openAIText(prompt: string, context: string, language: string) {
     });
     if (!response.ok) return null;
     const data = (await response.json()) as { choices?: Array<{ message?: { content?: string } }> };
-    return data.choices?.[0]?.message?.content?.trim() || null;
+    const text = data.choices?.[0]?.message?.content?.trim();
+    return text ? { text, engine: provider.engine } : null;
   } catch {
     return null;
   }
@@ -173,8 +189,8 @@ export async function runAssistant(companyId: string, userId: string, command: s
     });
     const generated = await openAIText(command, context, language);
     if (generated) {
-      response = generated;
-      engine = "openai";
+      response = generated.text;
+      engine = generated.engine;
     } else {
       intent = "help";
       response = ar
@@ -210,7 +226,7 @@ export async function generateConversationDraft(companyId: string, conversationI
   const generated = await openAIText(ar ? "اكتب مسودة رد مهنية ودية على آخر رسالة، من دون إرفاق أو وعد بموعد غير موجود." : "Draft a professional, friendly reply to the latest message. Do not promise a deadline not present in the facts.", context, language);
   if (generated) {
     await consumeCredit();
-    return { draft: generated, engine: "openai" };
+    return { draft: generated.text, engine: generated.engine };
   }
   const text = lastInbound?.body || conversation.subject;
   const name = client?.name?.split(" ")[0] || (ar ? "" : "there");

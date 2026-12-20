@@ -49,7 +49,7 @@ export async function getWorkspaceData(): Promise<WorkspaceData | null> {
       inbox: Boolean(process.env.INBOX_WEBHOOK_TOKEN),
       outbox: Boolean(process.env.MESSAGE_WEBHOOK_URL),
       reminders: Boolean(process.env.REMINDER_WEBHOOK_URL),
-      openAI: Boolean(process.env.OPENROUTER_API_KEY || process.env.OPENAI_API_KEY),
+      openAI: Boolean(process.env.GEMINI_API_KEY || process.env.OPENROUTER_API_KEY || process.env.OPENAI_API_KEY),
     },
   };
 }
