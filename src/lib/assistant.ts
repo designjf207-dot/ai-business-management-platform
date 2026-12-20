@@ -34,7 +34,7 @@ async function openAIText(prompt: string, context: string, language: string): Pr
         engine: "gemini",
         apiKey: geminiKey,
         endpoint: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-        model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
+        model: process.env.GEMINI_MODEL || "gemini-3.5-flash-lite",
       }
     : openRouterKey
       ? {
