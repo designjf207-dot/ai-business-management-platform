@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { clients, companies, invoices, tasks } from "@/db/schema";
 import { logActivity } from "@/lib/resource-service";
 import { formatMoney } from "@/lib/utils";
-import { isWhatsAppConfigured, sendWhatsAppText } from "@/lib/whatsapp";
+import { resolveWhatsAppCredentials, sendWhatsAppText } from "@/lib/whatsapp";
 
 export async function runAutomation(companyId: string) {
   const [company] = await db.select().from(companies).where(eq(companies.id, companyId)).limit(1);
@@ -18,6 +18,12 @@ export async function runAutomation(companyId: string) {
   let failed = 0;
   const now = Date.now();
   const webhook = process.env.REMINDER_WEBHOOK_URL;
+  const waCreds = resolveWhatsAppCredentials(company);
+  const waAutoEnabled =
+    Boolean(waCreds.phoneNumberId && waCreds.accessToken) &&
+    (Boolean(company.whatsappAutoReminders) ||
+      (waCreds.source === "env" && process.env.WHATSAPP_AUTO_REMINDERS === "true"));
+
   for (const invoice of invoiceRows) {
     const due = new Date(invoice.dueDate).getTime();
     const daysToDue = Math.ceil((due - now) / 86400000);
@@ -43,12 +49,12 @@ export async function runAutomation(companyId: string) {
     }
     let deliveryTitle = `تجهيز تذكير ${invoice.documentNumber}`;
     let deliveryDescription = `${client?.companyName || "العميل"} — تم إنشاء متابعة داخلية بالرصيد المستحق. الإرسال الخارجي يتطلب ربط قناة.`;
-    if (!webhook && isWhatsAppConfigured() && process.env.WHATSAPP_AUTO_REMINDERS === "true" && client?.phone) {
+    if (!webhook && waAutoEnabled && client?.phone) {
       const reminderText =
         company.reminderTone === "formal"
           ? `تذكير رسمي بشأن الفاتورة رقم ${invoice.documentNumber} بمبلغ متبقٍ قدره ${formatMoney(balance, company.currency)}. يُرجى تأكيد السداد أو مشاركة إيصال التحويل.`
           : `أهلاً ${client.name || ""}، نود تذكيركم بلطف بالفاتورة رقم ${invoice.documentNumber} والرصيد المتبقي ${formatMoney(balance, company.currency)}. إذا تم التحويل بالفعل نرجو مشاركة الإشعار لتحديث الحساب.`;
-      const waResult = await sendWhatsAppText(client.phone, reminderText);
+      const waResult = await sendWhatsAppText(client.phone, reminderText, waCreds);
       if (waResult.ok) {
         delivered += 1;
         deliveryTitle = `إرسال تذكير واتساب ${invoice.documentNumber}`;

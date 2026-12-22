@@ -4,6 +4,7 @@ import {
   activities,
   appointments,
   clients,
+  companies,
   conversations,
   invoices,
   messages,
@@ -12,7 +13,7 @@ import {
   type OrderItem,
 } from "@/db/schema";
 import type { ResourceName } from "@/lib/types";
-import { isWhatsAppConfigured, sendWhatsAppText } from "@/lib/whatsapp";
+import { resolveWhatsAppCredentials, sendWhatsAppText } from "@/lib/whatsapp";
 
 export type Body = Record<string, unknown>;
 
@@ -170,10 +171,12 @@ export async function createResource(resource: ResourceName, companyId: string, 
       return record;
     }
     case "conversations": {
+      const clientId = required(text(body.clientId), "العميل");
+      const channel = text(body.channel, "whatsapp");
       const [record] = await db.insert(conversations).values({
         companyId,
-        clientId: required(text(body.clientId), "العميل"),
-        channel: text(body.channel, "whatsapp"),
+        clientId,
+        channel,
         subject: required(text(body.subject), "موضوع المحادثة"),
         status: text(body.status, "open"),
         priority: text(body.priority, "normal"),
@@ -184,24 +187,29 @@ export async function createResource(resource: ResourceName, companyId: string, 
       if (initialMessage) {
         let deliveryStatus = "recorded";
         let externalId: string | null = null;
-        if (record.channel === "whatsapp" && isWhatsAppConfigured() && record.clientId) {
+        let errorMessage: string | null = null;
+        const [company] = await db.select().from(companies).where(eq(companies.id, companyId)).limit(1);
+        const waCreds = resolveWhatsAppCredentials(company);
+        if (record.channel === "whatsapp" && waCreds.phoneNumberId && waCreds.accessToken && record.clientId) {
           const [client] = await db
             .select({ phone: clients.phone, companyName: clients.companyName })
             .from(clients)
             .where(and(eq(clients.id, record.clientId), eq(clients.companyId, companyId)))
             .limit(1);
           if (client?.phone) {
-            const waResult = await sendWhatsAppText(client.phone, initialMessage);
+            const waResult = await sendWhatsAppText(client.phone, initialMessage, waCreds);
             if (waResult.ok) {
               deliveryStatus = "delivered";
               externalId = waResult.messageId;
             } else {
               deliveryStatus = "failed";
+              errorMessage = waResult.error;
               await logActivity(companyId, "message", `فشل إرسال واتساب إلى ${client.companyName}`, waResult.error, false);
             }
           } else {
             deliveryStatus = "failed";
-            await logActivity(companyId, "message", "فشل إرسال واتساب", "رقم هاتف العميل غير مسجّل.", false);
+            errorMessage = "رقم هاتف العميل غير مسجّل.";
+            await logActivity(companyId, "message", "فشل إرسال واتساب", errorMessage, false);
           }
         }
         await db.insert(messages).values({
@@ -212,6 +220,7 @@ export async function createResource(resource: ResourceName, companyId: string, 
           language: /[\u0600-\u06FF]/.test(initialMessage) ? "ar" : "en",
           deliveryStatus,
           externalId,
+          errorMessage,
         });
       }
       return record;

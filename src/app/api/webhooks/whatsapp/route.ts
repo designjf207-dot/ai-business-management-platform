@@ -1,15 +1,26 @@
 import { NextResponse } from "next/server";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { clients, companies, conversations, messages } from "@/db/schema";
+import { clients, companies, conversations, messages, type Company } from "@/db/schema";
 import { logActivity } from "@/lib/resource-service";
 import {
+  fetchWhatsAppMedia,
   normalizeWhatsAppPhone,
+  resolveWhatsAppCredentials,
+  transcribeAudioWithGemini,
+  translateMetaError,
   verifyMetaSignature,
   verifyTokenMatches,
 } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
+
+type MetaMediaRef = {
+  id?: string;
+  mime_type?: string;
+  caption?: string;
+  filename?: string;
+};
 
 type MetaWhatsAppMessage = {
   id?: string;
@@ -23,14 +34,18 @@ type MetaWhatsAppMessage = {
     list_reply?: { title?: string };
   };
   caption?: string;
-  image?: { caption?: string };
-  document?: { filename?: string; caption?: string };
+  image?: MetaMediaRef;
+  audio?: MetaMediaRef;
+  video?: MetaMediaRef;
+  document?: MetaMediaRef;
+  sticker?: MetaMediaRef;
   location?: { name?: string; latitude?: number; longitude?: number };
 };
 
 type MetaWhatsAppStatus = {
   id?: string;
   status?: string;
+  errors?: Array<{ code?: number; title?: string; message?: string }>;
 };
 
 type MetaWebhookPayload = {
@@ -39,6 +54,10 @@ type MetaWebhookPayload = {
     changes?: Array<{
       field?: string;
       value?: {
+        metadata?: {
+          display_phone_number?: string;
+          phone_number_id?: string;
+        };
         contacts?: Array<{
           wa_id?: string;
           user_id?: string;
@@ -51,57 +70,124 @@ type MetaWebhookPayload = {
   }>;
 };
 
-function extractMessageText(message: MetaWhatsAppMessage): string {
+function extractMediaInfo(message: MetaWhatsAppMessage) {
   switch (message.type) {
-    case "text":
-      return message.text?.body?.trim() || "";
-    case "button":
-      return message.button?.text?.trim() || "[زر واتساب]";
-    case "interactive":
-      return (
-        message.interactive?.button_reply?.title?.trim() ||
-        message.interactive?.list_reply?.title?.trim() ||
-        "[رد تفاعلي]"
-      );
     case "image":
-      return message.image?.caption?.trim() || "[صورة عبر واتساب]";
+      return {
+        text: message.image?.caption?.trim() || "صورة عبر واتساب",
+        mediaId: message.image?.id || null,
+        mediaType: "image",
+        mediaMime: message.image?.mime_type || "image/jpeg",
+        mediaFilename: message.image?.filename || null,
+      };
     case "audio":
-      return "[رسالة صوتية عبر واتساب]";
+      return {
+        text: "رسالة صوتية عبر واتساب",
+        mediaId: message.audio?.id || null,
+        mediaType: "audio",
+        mediaMime: message.audio?.mime_type || "audio/ogg",
+        mediaFilename: null,
+      };
     case "video":
-      return "[فيديو عبر واتساب]";
+      return {
+        text: message.video?.caption?.trim() || "فيديو عبر واتساب",
+        mediaId: message.video?.id || null,
+        mediaType: "video",
+        mediaMime: message.video?.mime_type || "video/mp4",
+        mediaFilename: null,
+      };
     case "document":
-      return (
-        message.document?.caption?.trim() ||
-        `[مستند: ${message.document?.filename || "ملف"}]`
-      );
-    case "location":
-      return message.location?.name
-        ? `[موقع: ${message.location.name}]`
-        : "[مشاركة موقع عبر واتساب]";
+      return {
+        text:
+          message.document?.caption?.trim() ||
+          `مستند: ${message.document?.filename || "ملف"}`,
+        mediaId: message.document?.id || null,
+        mediaType: "document",
+        mediaMime: message.document?.mime_type || "application/octet-stream",
+        mediaFilename: message.document?.filename || "document",
+      };
     case "sticker":
-      return "[ملصق واتساب]";
+      return {
+        text: "ملصق واتساب",
+        mediaId: message.sticker?.id || null,
+        mediaType: "sticker",
+        mediaMime: message.sticker?.mime_type || "image/webp",
+        mediaFilename: null,
+      };
+    case "text":
+      return {
+        text: message.text?.body?.trim() || "",
+        mediaId: null,
+        mediaType: null,
+        mediaMime: null,
+        mediaFilename: null,
+      };
+    case "button":
+      return {
+        text: message.button?.text?.trim() || "[زر واتساب]",
+        mediaId: null,
+        mediaType: null,
+        mediaMime: null,
+        mediaFilename: null,
+      };
+    case "interactive":
+      return {
+        text:
+          message.interactive?.button_reply?.title?.trim() ||
+          message.interactive?.list_reply?.title?.trim() ||
+          "[رد تفاعلي]",
+        mediaId: null,
+        mediaType: null,
+        mediaMime: null,
+        mediaFilename: null,
+      };
+    case "location":
+      return {
+        text: message.location?.name
+          ? `[موقع: ${message.location.name}]`
+          : "[مشاركة موقع عبر واتساب]",
+        mediaId: null,
+        mediaType: null,
+        mediaMime: null,
+        mediaFilename: null,
+      };
     default:
-      return message.caption?.trim() || `[رسالة واتساب: ${message.type || "unknown"}]`;
+      return {
+        text: message.caption?.trim() || `[رسالة واتساب: ${message.type || "unknown"}]`,
+        mediaId: null,
+        mediaType: null,
+        mediaMime: null,
+        mediaFilename: null,
+      };
   }
 }
 
-async function resolveCompanyId(): Promise<string | null> {
+async function resolveCompanyForPhoneId(phoneNumberId?: string): Promise<Company | null> {
+  if (phoneNumberId) {
+    const [matched] = await db
+      .select()
+      .from(companies)
+      .where(eq(companies.whatsappPhoneNumberId, phoneNumberId))
+      .limit(1);
+    if (matched) return matched;
+  }
+
   const configured = process.env.WHATSAPP_COMPANY_ID?.trim();
   if (configured) {
     const [found] = await db
-      .select({ id: companies.id })
+      .select()
       .from(companies)
       .where(eq(companies.id, configured))
       .limit(1);
-    if (found) return found.id;
-    return null;
+    if (found) return found;
   }
+
   const [fallback] = await db
-    .select({ id: companies.id })
+    .select()
     .from(companies)
     .orderBy(asc(companies.createdAt))
     .limit(1);
-  return fallback?.id ?? null;
+  return fallback ?? null;
 }
 
 export async function GET(request: Request) {
@@ -124,9 +210,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   const rawBody = await request.text();
-  if (!verifyMetaSignature(rawBody, request.headers.get("x-hub-signature-256"))) {
-    return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
-  }
+  const signature = request.headers.get("x-hub-signature-256");
 
   let payload: MetaWebhookPayload;
   try {
@@ -135,16 +219,18 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
+  const firstPhoneId = payload.entry?.[0]?.changes?.[0]?.value?.metadata?.phone_number_id;
+  const preliminaryCompany = await resolveCompanyForPhoneId(firstPhoneId);
+
+  if (!verifyMetaSignature(rawBody, signature, preliminaryCompany?.whatsappAppSecret)) {
+    return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
+  }
+
   if (payload.object !== "whatsapp_business_account") {
     return NextResponse.json({ ok: true, ignored: true });
   }
 
   try {
-    const companyId = await resolveCompanyId();
-    if (!companyId) {
-      return NextResponse.json({ error: "No target company found" }, { status: 500 });
-    }
-
     let processed = 0;
     let updatedStatuses = 0;
 
@@ -153,6 +239,13 @@ export async function POST(request: Request) {
         if (change.field !== "messages") continue;
         const value = change.value;
         if (!value) continue;
+
+        const targetCompany =
+          (await resolveCompanyForPhoneId(value.metadata?.phone_number_id)) ||
+          preliminaryCompany;
+        if (!targetCompany) continue;
+        const companyId = targetCompany.id;
+        const waCreds = resolveWhatsAppCredentials(targetCompany);
 
         for (const statusItem of value.statuses ?? []) {
           if (!statusItem.id || !statusItem.status) continue;
@@ -163,9 +256,24 @@ export async function POST(request: Request) {
                 ? "delivered"
                 : null;
           if (!mapped) continue;
+
+          const errInfo = statusItem.errors?.[0];
+          const errorMessage =
+            mapped === "failed" && errInfo
+              ? translateMetaError(
+                  errInfo.message || errInfo.title || "فشل تسليم الرسالة",
+                  errInfo.code,
+                )
+              : mapped === "delivered"
+                ? null
+                : undefined;
+
           const updated = await db
             .update(messages)
-            .set({ deliveryStatus: mapped })
+            .set({
+              deliveryStatus: mapped,
+              ...(errorMessage !== undefined ? { errorMessage } : {}),
+            })
             .where(eq(messages.externalId, statusItem.id))
             .returning({ id: messages.id });
           updatedStatuses += updated.length;
@@ -175,8 +283,8 @@ export async function POST(request: Request) {
         for (const incoming of value.messages ?? []) {
           const externalId = incoming.id?.trim() || null;
           const senderIdentifier = (incoming.from || incoming.from_user_id || "").trim();
-          const body = extractMessageText(incoming);
-          if (!senderIdentifier || !body) continue;
+          const info = extractMediaInfo(incoming);
+          if (!senderIdentifier || !info.text) continue;
 
           if (externalId) {
             const [existing] = await db
@@ -185,6 +293,20 @@ export async function POST(request: Request) {
               .where(eq(messages.externalId, externalId))
               .limit(1);
             if (existing) continue;
+          }
+
+          let body = info.text;
+          if (info.mediaType === "audio" && info.mediaId && process.env.GEMINI_API_KEY && waCreds.accessToken) {
+            const downloaded = await fetchWhatsAppMedia(info.mediaId, waCreds);
+            if (downloaded.ok) {
+              const transcript = await transcribeAudioWithGemini(
+                downloaded.data,
+                downloaded.contentType,
+              );
+              if (transcript) {
+                body = `🎤 ${transcript}`;
+              }
+            }
           }
 
           const contact = contacts.find(
@@ -263,6 +385,10 @@ export async function POST(request: Request) {
             language: /[\u0600-\u06FF]/.test(body) ? "ar" : "en",
             deliveryStatus: "received",
             externalId,
+            mediaId: info.mediaId,
+            mediaType: info.mediaType,
+            mediaMime: info.mediaMime,
+            mediaFilename: info.mediaFilename,
           });
 
           await db

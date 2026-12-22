@@ -93,6 +93,22 @@ export function toLocalInput(value?: Date | string | null) {
   return new Date(date.getTime() - offset).toISOString().slice(0, 16);
 }
 
+export function isInternationalPhone(value?: string | null) {
+  if (!value) return false;
+  const trimmed = value.trim();
+  const digits = trimmed.replace(/[^\d]/g, "");
+  if (digits.length < 7) return false;
+  if (digits.startsWith("0") && !digits.startsWith("00")) return false;
+  return true;
+}
+
+export function normalizePhoneE164(value: string) {
+  const digits = value.replace(/[^\d]/g, "");
+  if (digits.startsWith("00")) return `+${digits.slice(2)}`;
+  if (!digits) return "";
+  return `+${digits}`;
+}
+
 export function initials(name: string) {
   return name
     .split(" ")

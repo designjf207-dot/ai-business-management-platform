@@ -98,12 +98,13 @@ export async function runAssistant(companyId: string, userId: string, command: s
     db.select().from(tasks).where(eq(tasks.companyId, companyId)),
     db.select().from(conversations).where(eq(conversations.companyId, companyId)).orderBy(desc(conversations.lastMessageAt)),
   ]);
-  const currency = "SAR";
+  const ar = language === "ar";
+  const currency = account.currency || "SAR";
+  const localeForMoney = ar ? "ar-SA" : "en-US";
   let intent = "general";
   let response = "";
   let engine = "local";
   let createdTaskId: string | undefined;
-  const ar = language === "ar";
   const unpaid = invoiceRows.filter((invoice) => invoice.kind === "invoice" && !["paid", "draft", "cancelled"].includes(invoice.status));
   const overdue = unpaid.filter((invoice) => invoice.status === "overdue" || new Date(invoice.dueDate) < new Date());
   const paid = invoiceRows.filter((invoice) => invoice.kind === "invoice" && invoice.status === "paid");
@@ -136,7 +137,7 @@ export async function runAssistant(companyId: string, userId: string, command: s
     else {
       const details = overdue.slice(0, 4).map((invoice) => {
         const client = clientRows.find((item) => item.id === invoice.clientId)?.companyName || (ar ? "عميل" : "Client");
-        return `${client}: ${formatMoney(Number(invoice.total) - Number(invoice.paidAmount), currency, ar ? "ar-SA" : "en-US")} (${invoice.documentNumber})`;
+        return `${client}: ${formatMoney(Number(invoice.total) - Number(invoice.paidAmount), currency, localeForMoney)} (${invoice.documentNumber})`;
       }).join(ar ? "، " : ", ");
       response = ar ? `لديك ${overdue.length} فاتورة متأخرة برصيد مستحق ${formatMoney(total, currency)}: ${details}. أنصح ببدء الاتصال بالأعلى قيمة ثم تشغيل التذكيرات من صفحة الفوترة.` : `You have ${overdue.length} overdue invoices with ${formatMoney(total, currency, "en-US")} outstanding: ${details}. Start with the largest balance, then run reminders from Billing.`;
     }
@@ -178,9 +179,17 @@ export async function runAssistant(companyId: string, userId: string, command: s
 
   if (!response) {
     const context = JSON.stringify({
-      clients: clientRows.length,
-      activeOrders: orderRows.filter((order) => ["new", "confirmed", "in_progress"].includes(order.status)).length,
+      currency,
+      company: account.name,
+      clients: clientRows.slice(0, 20).map((c) => ({ name: c.companyName, contact: c.name, status: c.status, phone: c.phone })),
+      activeOrders: orderRows.filter((order) => ["new", "confirmed", "in_progress"].includes(order.status)).slice(0, 20).map((o) => ({ number: o.orderNumber, title: o.title, status: o.status, amount: o.amount })),
       paidTotal: paid.reduce((sum, item) => sum + Number(item.paidAmount), 0),
+      overdueInvoices: overdue.map((o) => ({
+        number: o.documentNumber,
+        client: clientRows.find((c) => c.id === o.clientId)?.companyName || "Unknown",
+        remaining: Math.max(0, Number(o.total) - Number(o.paidAmount)),
+        dueDate: o.dueDate,
+      })),
       overdueCount: overdue.length,
       overdueTotal: overdue.reduce((sum, item) => sum + Number(item.total) - Number(item.paidAmount), 0),
       openTasks: openTasks.length,
@@ -228,13 +237,14 @@ export async function generateConversationDraft(companyId: string, conversationI
     await consumeCredit();
     return { draft: generated.text, engine: generated.engine };
   }
+  const currency = account.currency || "SAR";
   const text = lastInbound?.body || conversation.subject;
   const name = client?.name?.split(" ")[0] || (ar ? "" : "there");
   let draft: string;
   if (includesAny(text.toLowerCase(), ["فاتورة", "سداد", "invoice", "payment"])) {
     const invoice = relatedInvoices.find((item) => item.status !== "paid") || relatedInvoices[0];
     draft = invoice
-      ? ar ? `أهلاً ${name}، بالنسبة إلى الفاتورة ${invoice.documentNumber}، حالتها الحالية ${invoice.status} والمبلغ المتبقي ${formatMoney(Number(invoice.total) - Number(invoice.paidAmount))}. سيتابع فريق المحاسبة معك تفاصيل السداد، وإذا كان التحويل تم بالفعل أرسل لنا الإشعار لنراجعه ونحدّث الحساب.` : `Hi ${name}, regarding invoice ${invoice.documentNumber}, its current status is ${invoice.status} and the remaining balance is ${formatMoney(Number(invoice.total) - Number(invoice.paidAmount), "SAR", "en-US")}. Our accounts team will follow up on payment details. If you have already transferred, please send the receipt so we can reconcile it.`
+      ? ar ? `أهلاً ${name}، بالنسبة إلى الفاتورة ${invoice.documentNumber}، حالتها الحالية ${invoice.status} والمبلغ المتبقي ${formatMoney(Number(invoice.total) - Number(invoice.paidAmount), currency)}. سيتابع فريق المحاسبة معك تفاصيل السداد، وإذا كان التحويل تم بالفعل أرسل لنا الإشعار لنراجعه ونحدّث الحساب.` : `Hi ${name}, regarding invoice ${invoice.documentNumber}, its current status is ${invoice.status} and the remaining balance is ${formatMoney(Number(invoice.total) - Number(invoice.paidAmount), currency, "en-US")}. Our accounts team will follow up on payment details. If you have already transferred, please send the receipt so we can reconcile it.`
       : ar ? `أهلاً ${name}، وصلنا استفسارك عن الفاتورة. يراجع فريق المحاسبة تفاصيل الحساب وسيشاركك الرقم والمبلغ وتاريخ الاستحقاق الصحيح في رد لاحق.` : `Hi ${name}, we received your invoice question. Our accounts team is reviewing the account and will share the correct reference, amount, and due date in a follow-up.`;
   } else if (includesAny(text.toLowerCase(), ["عرض", "package", "proposal", "include", "revision", "يشمل"])) {
     draft = ar ? `أهلاً ${name}، شكراً لسؤالك عن نطاق العرض. سأرسل لك تفصيلاً واضحاً لما يشمله كل بند وعدد جولات التعديل والمدة المعتمدة، حتى يمكنك مراجعته قبل التأكيد. هل تفضّل أن نركز في العرض على سرعة الإطلاق أم على توسيع نطاق التسليمات؟` : `Hi ${name}, thanks for asking about the proposal scope. I will send a clear breakdown of included deliverables, revision rounds, and the confirmed timeline so you can review before approving. Would you like us to prioritise launch speed or a broader deliverable scope?`;

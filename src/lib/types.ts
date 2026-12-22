@@ -12,6 +12,10 @@ import type {
 } from "@/db/schema";
 
 export type Company = typeof companies.$inferSelect;
+export type SafeCompany = Omit<Company, "whatsappAccessToken" | "whatsappAppSecret"> & {
+  whatsappAccessTokenConfigured?: boolean;
+  whatsappAppSecretConfigured?: boolean;
+};
 export type Client = typeof clients.$inferSelect;
 export type Order = typeof orders.$inferSelect;
 export type Invoice = typeof invoices.$inferSelect;
@@ -35,7 +39,7 @@ export type SafeUser = {
 
 export type WorkspaceData = {
   user: SafeUser;
-  company: Company;
+  company: SafeCompany;
   clients: Client[];
   orders: Order[];
   invoices: Invoice[];
@@ -50,6 +54,12 @@ export type WorkspaceData = {
     outbox: boolean;
     reminders: boolean;
     openAI: boolean;
+    aiProvider: "gemini" | "openrouter" | "openai" | "local";
+    whatsapp: boolean;
+    whatsappSource: "company" | "env" | "none";
+    whatsappAppSecret: boolean;
+    whatsappAutoReminders: boolean;
+    isDemo: boolean;
   };
 };
 

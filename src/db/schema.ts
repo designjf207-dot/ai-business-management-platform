@@ -32,8 +32,16 @@ export const companies = pgTable("companies", {
   autoReminders: boolean("auto_reminders").notNull().default(true),
   autoReplies: boolean("auto_replies").notNull().default(true),
   reminderTone: text("reminder_tone").notNull().default("friendly"),
+  taxRate: numeric("tax_rate", { precision: 5, scale: 2 }).notNull().default("15"),
+  whatsappPhoneNumberId: text("whatsapp_phone_number_id").notNull().default(""),
+  whatsappAccessToken: text("whatsapp_access_token").notNull().default(""),
+  whatsappAppSecret: text("whatsapp_app_secret").notNull().default(""),
+  whatsappAutoReminders: boolean("whatsapp_auto_reminders").notNull().default(false),
+  onboardingCompleted: boolean("onboarding_completed").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export type Company = typeof companies.$inferSelect;
 
 export const users = pgTable(
   "users",
@@ -170,6 +178,11 @@ export const messages = pgTable(
     isAi: boolean("is_ai").notNull().default(false),
     deliveryStatus: text("delivery_status").notNull().default("recorded"),
     externalId: text("external_id"),
+    errorMessage: text("error_message"),
+    mediaId: text("media_id"),
+    mediaType: text("media_type"),
+    mediaMime: text("media_mime"),
+    mediaFilename: text("media_filename"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [index("messages_conversation_idx").on(table.conversationId), uniqueIndex("messages_external_id_unique").on(table.externalId)],
