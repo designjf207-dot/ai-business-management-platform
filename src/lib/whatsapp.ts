@@ -19,30 +19,27 @@ export function resolveWhatsAppCredentials(
     >
   > | null,
 ): WhatsAppCredentials {
-  if (company?.whatsappPhoneNumberId && company?.whatsappAccessToken) {
-    return {
-      phoneNumberId: company.whatsappPhoneNumberId.trim(),
-      accessToken: company.whatsappAccessToken.trim(),
-      appSecret:
-        company.whatsappAppSecret?.trim() ||
-        process.env.WHATSAPP_APP_SECRET?.trim() ||
-        undefined,
-      source: "company",
-    };
-  }
-
   const envCompanyId = process.env.WHATSAPP_COMPANY_ID?.trim();
   const isEnvOwner = !envCompanyId || !company?.id || company.id === envCompanyId;
-  if (
-    isEnvOwner &&
-    process.env.WHATSAPP_PHONE_NUMBER_ID &&
-    process.env.WHATSAPP_ACCESS_TOKEN
-  ) {
+
+  const companyPhoneId = company?.whatsappPhoneNumberId?.trim() || "";
+  const companyToken = company?.whatsappAccessToken?.trim() || "";
+  const companySecret = company?.whatsappAppSecret?.trim() || "";
+
+  const envPhoneId = isEnvOwner ? process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || "" : "";
+  const envToken = isEnvOwner ? process.env.WHATSAPP_ACCESS_TOKEN?.trim() || "" : "";
+  const envSecret = isEnvOwner ? process.env.WHATSAPP_APP_SECRET?.trim() || "" : "";
+
+  const phoneNumberId = companyPhoneId || envPhoneId;
+  const accessToken = companyToken || envToken;
+  const appSecret = companySecret || envSecret || undefined;
+
+  if (phoneNumberId && accessToken) {
     return {
-      phoneNumberId: process.env.WHATSAPP_PHONE_NUMBER_ID.trim(),
-      accessToken: process.env.WHATSAPP_ACCESS_TOKEN.trim(),
-      appSecret: process.env.WHATSAPP_APP_SECRET?.trim() || undefined,
-      source: "env",
+      phoneNumberId,
+      accessToken,
+      appSecret,
+      source: companyPhoneId || companyToken ? "company" : "env",
     };
   }
 
