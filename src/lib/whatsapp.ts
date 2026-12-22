@@ -49,7 +49,13 @@ export async function sendWhatsAppText(
 
   const to = normalizeWhatsAppPhone(toPhone);
   if (!to || to.length < 7) {
-    return { ok: false, error: "Client phone number is invalid for WhatsApp" };
+    return { ok: false, error: "رقم هاتف العميل غير صالح لواتساب (أدخله بالصيغة الدولية مثل +9665... أو +201...)" };
+  }
+  if (to.startsWith("0")) {
+    return {
+      ok: false,
+      error: "رقم الهاتف يبدأ بصفر بدون رمز الدولة. عدّله للصيغة الدولية (مثال: +2011... لمصر أو +9665... للسعودية)",
+    };
   }
 
   try {

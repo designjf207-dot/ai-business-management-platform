@@ -12,6 +12,7 @@ import {
   type OrderItem,
 } from "@/db/schema";
 import type { ResourceName } from "@/lib/types";
+import { isWhatsAppConfigured, sendWhatsAppText } from "@/lib/whatsapp";
 
 export type Body = Record<string, unknown>;
 
@@ -181,7 +182,37 @@ export async function createResource(resource: ResourceName, companyId: string, 
       }).returning();
       const initialMessage = text(body.initialMessage);
       if (initialMessage) {
-        await db.insert(messages).values({ conversationId: record.id, direction: "outbound", senderName: "فريق العمل", body: initialMessage, language: /[\u0600-\u06FF]/.test(initialMessage) ? "ar" : "en" });
+        let deliveryStatus = "recorded";
+        let externalId: string | null = null;
+        if (record.channel === "whatsapp" && isWhatsAppConfigured() && record.clientId) {
+          const [client] = await db
+            .select({ phone: clients.phone, companyName: clients.companyName })
+            .from(clients)
+            .where(and(eq(clients.id, record.clientId), eq(clients.companyId, companyId)))
+            .limit(1);
+          if (client?.phone) {
+            const waResult = await sendWhatsAppText(client.phone, initialMessage);
+            if (waResult.ok) {
+              deliveryStatus = "delivered";
+              externalId = waResult.messageId;
+            } else {
+              deliveryStatus = "failed";
+              await logActivity(companyId, "message", `فشل إرسال واتساب إلى ${client.companyName}`, waResult.error, false);
+            }
+          } else {
+            deliveryStatus = "failed";
+            await logActivity(companyId, "message", "فشل إرسال واتساب", "رقم هاتف العميل غير مسجّل.", false);
+          }
+        }
+        await db.insert(messages).values({
+          conversationId: record.id,
+          direction: "outbound",
+          senderName: "فريق العمل",
+          body: initialMessage,
+          language: /[\u0600-\u06FF]/.test(initialMessage) ? "ar" : "en",
+          deliveryStatus,
+          externalId,
+        });
       }
       return record;
     }

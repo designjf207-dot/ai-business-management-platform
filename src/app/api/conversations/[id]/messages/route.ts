@@ -45,6 +45,7 @@ export async function POST(request: Request, context: Context) {
     }).returning();
     let record = inserted;
     let delivery = "recorded";
+    let deliveryError: string | undefined;
     if (conversation.channel === "whatsapp" && isWhatsAppConfigured()) {
       const client = conversation.clientId ? (await db.select().from(clients).where(eq(clients.id, conversation.clientId)).limit(1))[0] : undefined;
       if (client?.phone) {
@@ -54,10 +55,12 @@ export async function POST(request: Request, context: Context) {
           record = (await db.update(messages).set({ deliveryStatus: "delivered", externalId: waResult.messageId }).where(eq(messages.id, inserted.id)).returning())[0];
         } else {
           delivery = "failed";
+          deliveryError = waResult.error;
           record = (await db.update(messages).set({ deliveryStatus: "failed" }).where(eq(messages.id, inserted.id)).returning())[0];
         }
       } else {
         delivery = "failed";
+        deliveryError = "رقم هاتف العميل غير مسجّل.";
         record = (await db.update(messages).set({ deliveryStatus: "failed" }).where(eq(messages.id, inserted.id)).returning())[0];
       }
     } else if (process.env.MESSAGE_WEBHOOK_URL) {
@@ -73,13 +76,14 @@ export async function POST(request: Request, context: Context) {
         const providerResult = await response.json().catch(() => ({})) as { externalId?: string };
         delivery = "delivered";
         record = (await db.update(messages).set({ deliveryStatus: "delivered", externalId: providerResult.externalId || null }).where(eq(messages.id, inserted.id)).returning())[0];
-      } catch {
+      } catch (err) {
         delivery = "failed";
+        deliveryError = err instanceof Error ? err.message : "فشل اتصال webhook";
         record = (await db.update(messages).set({ deliveryStatus: "failed" }).where(eq(messages.id, inserted.id)).returning())[0];
       }
     }
     await db.update(conversations).set({ lastMessageAt: new Date(), status: "pending", unreadCount: 0 }).where(eq(conversations.id, id));
-    return NextResponse.json({ record, delivery }, { status: 201 });
+    return NextResponse.json({ record, delivery, deliveryError }, { status: 201 });
   } catch {
     return NextResponse.json({ error: "تعذر حفظ الرد" }, { status: 500 });
   }
