@@ -25,8 +25,20 @@ import {
 import { useWorkspace } from "./workspace-context";
 import { Avatar, Badge, Button, Toggle } from "@/components/ui";
 import { SectionHeader } from "./shared";
-import { PhoneInput } from "./phone-input";
+import { PhoneInput, countryCodeFromTimezone } from "./phone-input";
 import { downloadJson } from "@/lib/export";
+import { relativeTime } from "@/lib/utils";
+
+type WebhookEventLog = {
+  id: string;
+  method: string;
+  phoneNumberId: string | null;
+  status: string;
+  httpStatus: number;
+  summary: string;
+  errorMessage: string | null;
+  createdAt: string;
+};
 
 type HealthReport = {
   whatsapp: {
@@ -45,6 +57,7 @@ type HealthReport = {
   };
   webhookUrl: string;
   verifyTokenConfigured: boolean;
+  recentWebhooks?: WebhookEventLog[];
   aiProvider: "gemini" | "openrouter" | "openai" | "local";
   aiModel: string;
   remindersMode: "webhook" | "whatsapp" | "internal";
@@ -316,7 +329,11 @@ export function Settings() {
             </p>
             <div className="flex flex-col gap-3 md:flex-row md:items-start">
               <div className="flex-1">
-                <PhoneInput value={testPhone} onChange={setTestPhone} />
+                <PhoneInput
+                  value={testPhone}
+                  onChange={setTestPhone}
+                  defaultCountryCode={countryCodeFromTimezone(data.company.timezone)}
+                />
               </div>
               <div className="flex gap-2">
                 <select
@@ -353,6 +370,60 @@ export function Settings() {
             )}
           </div>
         )}
+
+        {/* Live Inbound Webhook Log */}
+        <div className="mt-4 rounded-2xl border border-line bg-[#fafcf9] p-4">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p className="flex items-center gap-2 text-xs font-bold text-ink">
+              <Webhook size={14} className="text-emerald" />
+              سجل طلبات الاستقبال الواردة من Meta (Webhook Log)
+            </p>
+            <span className="text-[10px] text-[#839087]">
+              يكشف فوراً هل تصل رسائل العملاء من Meta إلى الخادم أم لا
+            </span>
+          </div>
+
+          {health?.recentWebhooks && health.recentWebhooks.length > 0 ? (
+            <div className="divide-y divide-line rounded-xl border border-line bg-white">
+              {health.recentWebhooks.map((ev) => (
+                <div key={ev.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[11px]">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-ink">{ev.summary}</p>
+                    {ev.errorMessage && (
+                      <p className="mt-0.5 text-[10px] text-[#b65340]">{ev.errorMessage}</p>
+                    )}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <Badge tone={ev.httpStatus >= 200 && ev.httpStatus < 300 ? "green" : "red"}>
+                      {ev.method} {ev.httpStatus}
+                    </Badge>
+                    <span className="text-[10px] text-[#929c94]">{relativeTime(ev.createdAt)}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-[#d5ded3] bg-white p-3.5 text-xs leading-6 text-[#5f6c63]">
+              <p className="font-bold text-[#9c6b17]">
+                لم يصل أي طلب POST وارد من Meta حتى الآن.
+              </p>
+              <p className="mt-1 text-[11px]">
+                تأكد من هذه النقاط الثلاث في لوحة <b>Meta Developers ← تطبيق «مديرك الذكي»</b>:
+              </p>
+              <ul className="mr-4 mt-1.5 list-disc space-y-1 text-[11px]">
+                <li>
+                  في <b>WhatsApp ← Configuration ← Webhook fields</b>: فعّل زر <b>Subscribe</b> بجانب الحقل <b>messages</b> (وليس فقط حفظ الرابط!).
+                </li>
+                <li>
+                  اضغط زر <b>Test</b> بجانب <b>messages</b> — إذا وصل، سيظهر السطر هنا خلال ثوانٍ!
+                </li>
+                <li>
+                  تأكد أنك تراسل <b>رقم الاختبار المجاني</b> (مثل <code>+1 555-635-5418</code>) من هاتف مضاف داخل قائمة المستلمين <b>To</b>.
+                </li>
+              </ul>
+            </div>
+          )}
+        </div>
       </section>
 
       <form onSubmit={submit} className="grid items-start gap-5 xl:grid-cols-[1.45fr_1fr]">

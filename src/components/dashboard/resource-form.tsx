@@ -8,7 +8,7 @@ import { toLocalInput } from "@/lib/utils";
 import type { OrderItem } from "@/db/schema";
 import type { ResourceName } from "@/lib/types";
 import { useWorkspace, type AnyRecord } from "./workspace-context";
-import { PhoneInput } from "./phone-input";
+import { PhoneInput, countryCodeFromTimezone } from "./phone-input";
 
 export type FormState = { resource: ResourceName; record?: AnyRecord; preset?: Record<string, unknown> };
 
@@ -29,7 +29,7 @@ export function ResourceForm() {
 }
 
 function InnerForm({ state }: { state: FormState }) {
-  const { data, save, closeForm } = useWorkspace();
+  const { data, save, refresh, closeForm, notify } = useWorkspace();
   const record: AnyRecord = state.record || { id: "" };
   const preset: Record<string, unknown> = state.preset || {};
   const value = (key: string, fallback: unknown = "") => record[key] ?? preset[key] ?? fallback;
@@ -46,6 +46,7 @@ function InnerForm({ state }: { state: FormState }) {
   const resource = state.resource;
   const currency = data.company.currency || "SAR";
   const defaultTaxRate = Number(data.company.taxRate ?? 15);
+  const defaultCountryCode = countryCodeFromTimezone(data.company.timezone);
   const existingOpenConv = useMemo(
     () =>
       resource === "conversations" && !state.record && selectedClientId
@@ -65,6 +66,17 @@ function InnerForm({ state }: { state: FormState }) {
     setError("");
     const form = new FormData(event.currentTarget);
     const values = Object.fromEntries(form) as Record<string, unknown>;
+    if (resource === "clients") {
+      const phone = String(values.phone || "").trim();
+      if (phone) {
+        const digits = phone.replace(/[^\d]/g, "");
+        if (digits.length < 8 || digits.length > 15) {
+          setError("رقم الهاتف غير صالح — تأكد من إدخال 8 إلى 15 رقماً مع رمز الدولة.");
+          setSaving(false);
+          return;
+        }
+      }
+    }
     if (resource === "orders" || resource === "invoices") {
       values.items = lineItems.filter((item) => item.description.trim());
       if (resource === "orders") values.amount = subtotal || Number(values.amount || 0);
@@ -77,6 +89,23 @@ function InnerForm({ state }: { state: FormState }) {
     }
     try {
       await save(resource, values, state.record?.id);
+      if (resource === "conversations" && !state.record && String(values.initialMessage || "").trim()) {
+        try {
+          const syncRes = await fetch(`/api/conversations/sync?clientId=${encodeURIComponent(String(values.clientId || ""))}`, { cache: "no-store" });
+          if (syncRes.ok) {
+            const syncJson = await syncRes.json();
+            if (Array.isArray(syncJson.messages)) {
+              const latest = syncJson.messages.at(-1);
+              if (latest?.deliveryStatus === "failed") {
+                notify(`فشل إرسال الرسالة: ${latest.errorMessage || "تحقق من إعدادات واتساب"}`, "error");
+              }
+            }
+          }
+        } catch {
+          // ignore secondary sync failure
+        }
+        await refresh("conversations");
+      }
       closeForm();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "تعذر الحفظ");
@@ -95,7 +124,7 @@ function InnerForm({ state }: { state: FormState }) {
     <form onSubmit={submit} className="space-y-5 p-5 sm:p-6">
       {resource === "clients" && <>
         <div className="grid gap-4 sm:grid-cols-2"><Field label="اسم جهة الاتصال" name="name" defaultValue={value("name")} required /><Field label="اسم الشركة / النشاط" name="companyName" defaultValue={value("companyName")} required /></div>
-        <div className="grid gap-4 sm:grid-cols-2"><Field label="البريد الإلكتروني" name="email" type="email" defaultValue={value("email")} /><div><label className="label" htmlFor="field-phone">رقم التواصل (دولي لواتساب)</label><PhoneInput id="field-phone" name="phone" defaultValue={String(value("phone", ""))} /></div></div>
+        <div className="grid gap-4 sm:grid-cols-2"><Field label="البريد الإلكتروني" name="email" type="email" defaultValue={value("email")} /><div><label className="label" htmlFor="field-phone">رقم التواصل (دولي لواتساب)</label><PhoneInput id="field-phone" name="phone" defaultValue={String(value("phone", ""))} defaultCountryCode={defaultCountryCode} /></div></div>
         <div className="grid gap-4 sm:grid-cols-3"><Select label="حالة العميل" name="status" defaultValue={value("status", "lead")} options={{ lead: "عميل محتمل", active: "نشط", at_risk: "يحتاج متابعة" }} /><Select label="التصنيف" name="segment" defaultValue={value("segment", "standard")} options={{ standard: "عادي", vip: "مميز" }} /><Field label={`قيمة التعاملات (${currency})`} name="lifetimeValue" type="number" defaultValue={value("lifetimeValue", 0)} /></div>
         <Area label="ملاحظات الحساب" name="notes" defaultValue={value("notes")} placeholder="تفضيلات العميل، الاتفاقات، وما يجب أن يعرفه الفريق..." />
       </>}

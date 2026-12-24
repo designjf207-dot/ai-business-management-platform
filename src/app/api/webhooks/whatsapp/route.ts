@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
 import { and, asc, eq, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { clients, companies, conversations, messages, type Company } from "@/db/schema";
+import { clients, companies, conversations, messages, webhookEvents, type Company } from "@/db/schema";
 import { logActivity } from "@/lib/resource-service";
 import {
   fetchWhatsAppMedia,
   normalizeWhatsAppPhone,
+  phonesMatch,
   resolveWhatsAppCredentials,
   transcribeAudioWithGemini,
   translateMetaError,
@@ -26,6 +27,7 @@ type MetaWhatsAppMessage = {
   id?: string;
   from?: string;
   from_user_id?: string;
+  to?: string;
   type?: string;
   text?: { body?: string };
   button?: { text?: string };
@@ -64,11 +66,37 @@ type MetaWebhookPayload = {
           profile?: { name?: string };
         }>;
         messages?: MetaWhatsAppMessage[];
+        message_echoes?: MetaWhatsAppMessage[];
         statuses?: MetaWhatsAppStatus[];
       };
     }>;
   }>;
 };
+
+async function recordWebhookEvent(data: {
+  companyId?: string | null;
+  method: "GET" | "POST";
+  phoneNumberId?: string | null;
+  status: string;
+  httpStatus: number;
+  summary: string;
+  errorMessage?: string | null;
+}) {
+  try {
+    await db.insert(webhookEvents).values({
+      companyId: data.companyId ?? null,
+      provider: "whatsapp",
+      method: data.method,
+      phoneNumberId: data.phoneNumberId ?? null,
+      status: data.status,
+      httpStatus: data.httpStatus,
+      summary: data.summary.slice(0, 500),
+      errorMessage: data.errorMessage ? data.errorMessage.slice(0, 500) : null,
+    });
+  } catch (err) {
+    console.error("Failed to record webhook event:", err);
+  }
+}
 
 function extractMediaInfo(message: MetaWhatsAppMessage) {
   switch (message.type) {
@@ -200,11 +228,24 @@ export async function GET(request: Request) {
   const challenge = searchParams.get("hub.challenge") ?? "";
 
   if (mode === "subscribe" && verifyTokenMatches(token)) {
+    await recordWebhookEvent({
+      method: "GET",
+      status: "verified",
+      httpStatus: 200,
+      summary: "تم التحقق من رابط Webhook بنجاح من Meta",
+    });
     return new Response(challenge, {
       status: 200,
       headers: { "Content-Type": "text/plain" },
     });
   }
+  await recordWebhookEvent({
+    method: "GET",
+    status: "forbidden",
+    httpStatus: 403,
+    summary: "فشل التحقق من Verify Token",
+    errorMessage: "الرمز المرسل من Meta لا يطابق WHATSAPP_VERIFY_TOKEN",
+  });
   return new Response("Forbidden", { status: 403 });
 }
 
@@ -216,27 +257,53 @@ export async function POST(request: Request) {
   try {
     payload = JSON.parse(rawBody) as MetaWebhookPayload;
   } catch {
+    await recordWebhookEvent({
+      method: "POST",
+      status: "invalid_json",
+      httpStatus: 400,
+      summary: "وصل طلب JSON غير صالح",
+      errorMessage: "تعذر تحليل محتوى الطلب",
+    });
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const firstPhoneId = payload.entry?.[0]?.changes?.[0]?.value?.metadata?.phone_number_id;
-  const preliminaryCompany = await resolveCompanyForPhoneId(firstPhoneId);
+  const firstPhoneId = payload.entry?.[0]?.changes?.[0]?.value?.metadata?.phone_number_id || null;
+  const preliminaryCompany = await resolveCompanyForPhoneId(firstPhoneId || undefined);
 
   if (!verifyMetaSignature(rawBody, signature, preliminaryCompany?.whatsappAppSecret)) {
+    await recordWebhookEvent({
+      companyId: preliminaryCompany?.id,
+      method: "POST",
+      phoneNumberId: firstPhoneId,
+      status: "invalid_signature",
+      httpStatus: 401,
+      summary: "رُفض الطلب بسبب عدم تطابق توقيع Meta",
+      errorMessage: "تحقق من قيمة App Secret في الإعدادات أو Vercel",
+    });
     return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
   }
 
   if (payload.object !== "whatsapp_business_account") {
+    await recordWebhookEvent({
+      companyId: preliminaryCompany?.id,
+      method: "POST",
+      phoneNumberId: firstPhoneId,
+      status: "ignored",
+      httpStatus: 200,
+      summary: `تم تجاهل حدث غير تابع لواتساب: ${String(payload.object || "unknown")}`,
+    });
     return NextResponse.json({ ok: true, ignored: true });
   }
 
   try {
     let processed = 0;
     let updatedStatuses = 0;
+    const fieldsSeen: string[] = [];
 
     for (const entry of payload.entry ?? []) {
       for (const change of entry.changes ?? []) {
-        if (change.field !== "messages") continue;
+        if (change.field) fieldsSeen.push(change.field);
+        if (change.field !== "messages" && change.field !== "smb_message_echoes") continue;
         const value = change.value;
         if (!value) continue;
 
@@ -280,9 +347,17 @@ export async function POST(request: Request) {
         }
 
         const contacts = value.contacts ?? [];
-        for (const incoming of value.messages ?? []) {
+        const incomingList =
+          change.field === "smb_message_echoes"
+            ? value.message_echoes ?? value.messages ?? []
+            : value.messages ?? [];
+        const isEcho = change.field === "smb_message_echoes";
+
+        for (const incoming of incomingList) {
           const externalId = incoming.id?.trim() || null;
-          const senderIdentifier = (incoming.from || incoming.from_user_id || "").trim();
+          const senderIdentifier = isEcho
+            ? (incoming.to || "").trim()
+            : (incoming.from || incoming.from_user_id || "").trim();
           const info = extractMediaInfo(incoming);
           if (!senderIdentifier || !info.text) continue;
 
@@ -296,7 +371,13 @@ export async function POST(request: Request) {
           }
 
           let body = info.text;
-          if (info.mediaType === "audio" && info.mediaId && process.env.GEMINI_API_KEY && waCreds.accessToken) {
+          if (
+            !isEcho &&
+            info.mediaType === "audio" &&
+            info.mediaId &&
+            process.env.GEMINI_API_KEY &&
+            waCreds.accessToken
+          ) {
             const downloaded = await fetchWhatsAppMedia(info.mediaId, waCreds);
             if (downloaded.ok) {
               const transcript = await transcribeAudioWithGemini(
@@ -311,10 +392,12 @@ export async function POST(request: Request) {
 
           const contact = contacts.find(
             (c) =>
-              (incoming.from && c.wa_id === incoming.from) ||
+              (senderIdentifier && c.wa_id === senderIdentifier) ||
               (incoming.from_user_id && c.user_id === incoming.from_user_id),
           );
-          const senderName = contact?.profile?.name?.trim() || senderIdentifier;
+          const senderName = isEcho
+            ? "واتساب بزنس (الهاتف)"
+            : contact?.profile?.name?.trim() || senderIdentifier;
           const normalizedSender = normalizeWhatsAppPhone(senderIdentifier);
           const displayPhone = normalizedSender ? `+${normalizedSender}` : senderIdentifier;
 
@@ -323,19 +406,15 @@ export async function POST(request: Request) {
             .from(clients)
             .where(eq(clients.companyId, companyId));
 
-          let client = companyClients.find((c) => {
-            if (!c.phone) return false;
-            const norm = normalizeWhatsAppPhone(c.phone);
-            return Boolean(norm && normalizedSender && norm === normalizedSender);
-          });
+          let client = companyClients.find((c) => phonesMatch(c.phone, senderIdentifier));
 
           if (!client) {
             [client] = await db
               .insert(clients)
               .values({
                 companyId,
-                name: senderName,
-                companyName: senderName,
+                name: contact?.profile?.name?.trim() || senderIdentifier,
+                companyName: contact?.profile?.name?.trim() || senderIdentifier,
                 phone: displayPhone,
                 status: "lead",
                 notes: "أُنشئ تلقائياً من رسالة واردة عبر واتساب (Meta Cloud API).",
@@ -379,11 +458,11 @@ export async function POST(request: Request) {
 
           await db.insert(messages).values({
             conversationId: conversation.id,
-            direction: "inbound",
+            direction: isEcho ? "outbound" : "inbound",
             senderName,
             body: body.slice(0, 5000),
             language: /[\u0600-\u06FF]/.test(body) ? "ar" : "en",
-            deliveryStatus: "received",
+            deliveryStatus: isEcho ? "delivered" : "received",
             externalId,
             mediaId: info.mediaId,
             mediaType: info.mediaType,
@@ -395,15 +474,19 @@ export async function POST(request: Request) {
             .update(conversations)
             .set({
               lastMessageAt: new Date(),
-              status: "open",
-              unreadCount: sql`${conversations.unreadCount} + 1`,
+              status: isEcho ? "pending" : "open",
+              ...(isEcho
+                ? {}
+                : { unreadCount: sql`${conversations.unreadCount} + 1` }),
             })
             .where(eq(conversations.id, conversation.id));
 
           await logActivity(
             companyId,
             "message",
-            `رسالة واتساب من ${client.companyName}`,
+            isEcho
+              ? `رد واتساب من الهاتف إلى ${client.companyName}`
+              : `رسالة واتساب من ${client.companyName}`,
             body.slice(0, 240),
             false,
           );
@@ -412,9 +495,28 @@ export async function POST(request: Request) {
       }
     }
 
+    await recordWebhookEvent({
+      companyId: preliminaryCompany?.id,
+      method: "POST",
+      phoneNumberId: firstPhoneId,
+      status: processed > 0 ? "inbound_saved" : updatedStatuses > 0 ? "status_updated" : "empty_event",
+      httpStatus: 200,
+      summary: `حقول: ${fieldsSeen.join(", ") || "none"} · رسائل محفوظة: ${processed} · تحديثات تسليم: ${updatedStatuses}`,
+    });
+
     return NextResponse.json({ ok: true, processed, updatedStatuses });
   } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown webhook error";
     console.error("WhatsApp webhook error:", error);
+    await recordWebhookEvent({
+      companyId: preliminaryCompany?.id,
+      method: "POST",
+      phoneNumberId: firstPhoneId,
+      status: "error",
+      httpStatus: 500,
+      summary: "حدث خطأ داخلي أثناء معالجة رسالة واتساب",
+      errorMessage: message,
+    });
     return NextResponse.json(
       { error: "Failed to process WhatsApp webhook" },
       { status: 500 },

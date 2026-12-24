@@ -27,30 +27,31 @@ export async function GET(request: Request) {
         .orderBy(desc(clients.updatedAt)),
     ]);
 
-    let threadMessages: Array<typeof messages.$inferSelect> = [];
+    let threadMessages: Array<(typeof messages.$inferSelect) & { channel?: string }> = [];
     if (clientId) {
       threadMessages = (
         await db
-          .select({ message: messages })
+          .select({ message: messages, channel: conversations.channel })
           .from(messages)
           .innerJoin(conversations, eq(messages.conversationId, conversations.id))
           .where(
             and(
               eq(conversations.companyId, companyId),
               eq(conversations.clientId, clientId),
-              eq(conversations.channel, "whatsapp"),
             ),
           )
           .orderBy(asc(messages.createdAt))
-      ).map((r) => r.message);
+      ).map((r) => ({ ...r.message, channel: r.channel }));
     } else if (conversationId) {
       const owned = convRows.find((c) => c.id === conversationId);
       if (owned) {
-        threadMessages = await db
-          .select()
-          .from(messages)
-          .where(eq(messages.conversationId, conversationId))
-          .orderBy(asc(messages.createdAt));
+        threadMessages = (
+          await db
+            .select()
+            .from(messages)
+            .where(eq(messages.conversationId, conversationId))
+            .orderBy(asc(messages.createdAt))
+        ).map((m) => ({ ...m, channel: owned.channel }));
       }
     }
 

@@ -13,7 +13,24 @@ import {
   type OrderItem,
 } from "@/db/schema";
 import type { ResourceName } from "@/lib/types";
-import { resolveWhatsAppCredentials, sendWhatsAppText } from "@/lib/whatsapp";
+import { resolveWhatsAppCredentials, sendWhatsAppText, toAsciiDigits } from "@/lib/whatsapp";
+
+function normalizeClientPhone(raw: unknown): string {
+  const input = typeof raw === "string" ? raw.trim() : "";
+  if (!input) return "";
+  const ascii = toAsciiDigits(input);
+  const digits = ascii.replace(/[^\d]/g, "");
+  if (!digits) return "";
+  if (digits.length < 7 || digits.length > 15) {
+    throw new Error("رقم الهاتف غير صالح — أدخله بالصيغة الدولية (7 إلى 15 رقماً، مثل +201134223567)");
+  }
+  if (ascii.startsWith("+")) return `+${digits}`;
+  if (digits.startsWith("00")) return `+${digits.slice(2)}`;
+  if (digits.startsWith("0")) {
+    throw new Error("أدخل رمز الدولة مع رقم الهاتف بدون الصفر الأول (مثال: +2011... أو +9665...)");
+  }
+  return `+${digits}`;
+}
 
 export type Body = Record<string, unknown>;
 
@@ -108,7 +125,7 @@ export async function createResource(resource: ResourceName, companyId: string, 
         name: required(text(body.name), "اسم جهة الاتصال"),
         companyName: required(text(body.companyName), "اسم الشركة"),
         email: text(body.email),
-        phone: text(body.phone),
+        phone: normalizeClientPhone(body.phone),
         segment: text(body.segment, "standard"),
         status: text(body.status, "lead"),
         lifetimeValue: money(body.lifetimeValue),
@@ -138,10 +155,17 @@ export async function createResource(resource: ResourceName, companyId: string, 
       return record;
     }
     case "invoices": {
+      const [companyRow] = await db
+        .select({ taxRate: companies.taxRate, currency: companies.currency })
+        .from(companies)
+        .where(eq(companies.id, companyId))
+        .limit(1);
+      const companyTaxPct = Number(companyRow?.taxRate ?? 15);
+      const companyCurrency = companyRow?.currency || "SAR";
       const documentItems = items(body.items);
       const calculated = documentItems.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
       const subtotal = money(body.subtotal, String(calculated));
-      const tax = money(body.tax, String(Number(subtotal) * 0.15));
+      const tax = money(body.tax, String(Number(subtotal) * (companyTaxPct / 100)));
       const total = money(body.total, String(Number(subtotal) + Number(tax)));
       const kind = text(body.kind, "invoice");
       const paidAmount = money(body.paidAmount);
@@ -167,7 +191,7 @@ export async function createResource(resource: ResourceName, companyId: string, 
         notes: text(body.notes),
         items: documentItems,
       }).returning();
-      await logActivity(companyId, kind, `${kind === "quote" ? "إنشاء عرض السعر" : "إنشاء المستند"} ${record.documentNumber}`, `الإجمالي ${record.total} ${text(body.currency, "SAR")}`, false, "فريق العمل");
+      await logActivity(companyId, kind, `${kind === "quote" ? "إنشاء عرض السعر" : "إنشاء المستند"} ${record.documentNumber}`, `الإجمالي ${record.total} ${text(body.currency, companyCurrency)}`, false, "فريق العمل");
       return record;
     }
     case "conversations": {
@@ -271,7 +295,7 @@ export async function updateResource(resource: ResourceName, companyId: string, 
         ...(body.name !== undefined ? { name: required(text(body.name), "اسم جهة الاتصال") } : {}),
         ...(body.companyName !== undefined ? { companyName: required(text(body.companyName), "اسم الشركة") } : {}),
         ...(body.email !== undefined ? { email: text(body.email) } : {}),
-        ...(body.phone !== undefined ? { phone: text(body.phone) } : {}),
+        ...(body.phone !== undefined ? { phone: normalizeClientPhone(body.phone) } : {}),
         ...(body.segment !== undefined ? { segment: text(body.segment) } : {}),
         ...(body.status !== undefined ? { status: text(body.status) } : {}),
         ...(body.lifetimeValue !== undefined ? { lifetimeValue: money(body.lifetimeValue) } : {}),
@@ -303,9 +327,15 @@ export async function updateResource(resource: ResourceName, companyId: string, 
       if (!current[0]) return undefined;
       const documentItems = body.items !== undefined ? items(body.items) : current[0].items;
       const calculated = documentItems.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+      const [companyRow] = await db
+        .select({ taxRate: companies.taxRate })
+        .from(companies)
+        .where(eq(companies.id, companyId))
+        .limit(1);
+      const taxFactor = Number(companyRow?.taxRate ?? 15) / 100;
       const subtotal = body.subtotal !== undefined ? money(body.subtotal) : body.items !== undefined ? String(calculated) : current[0].subtotal;
-      const tax = body.tax !== undefined ? money(body.tax) : body.subtotal !== undefined ? String(Number(subtotal) * 0.15) : current[0].tax;
-      const total = body.total !== undefined ? money(body.total) : body.subtotal !== undefined || body.tax !== undefined || body.items !== undefined ? String(Number(subtotal) + Number(tax) || calculated * 1.15) : current[0].total;
+      const tax = body.tax !== undefined ? money(body.tax) : body.subtotal !== undefined ? String(Number(subtotal) * taxFactor) : current[0].tax;
+      const total = body.total !== undefined ? money(body.total) : body.subtotal !== undefined || body.tax !== undefined || body.items !== undefined ? String(Number(subtotal) + Number(tax) || calculated * (1 + taxFactor)) : current[0].total;
       const paidAmount = body.paidAmount !== undefined ? money(body.paidAmount) : current[0].paidAmount;
       const dueDate = body.dueDate !== undefined ? date(body.dueDate, new Date(current[0].dueDate))! : current[0].dueDate;
       const kind = body.kind !== undefined ? text(body.kind) : current[0].kind;

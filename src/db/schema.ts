@@ -263,3 +263,23 @@ export const assistantLogs = pgTable("assistant_logs", {
   engine: text("engine").notNull().default("local"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const webhookEvents = pgTable(
+  "webhook_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id").references(() => companies.id, { onDelete: "set null" }),
+    provider: text("provider").notNull().default("whatsapp"),
+    method: text("method").notNull().default("POST"),
+    phoneNumberId: text("phone_number_id"),
+    status: text("status").notNull().default("received"),
+    httpStatus: integer("http_status").notNull().default(200),
+    summary: text("summary").notNull().default(""),
+    errorMessage: text("error_message"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("webhook_events_created_idx").on(table.createdAt),
+    index("webhook_events_company_idx").on(table.companyId, table.createdAt),
+  ],
+);

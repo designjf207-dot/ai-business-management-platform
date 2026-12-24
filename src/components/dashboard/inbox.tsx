@@ -31,6 +31,15 @@ import { RecordActions } from "./record-actions";
 import { formatMoney, isInternationalPhone, relativeTime } from "@/lib/utils";
 import type { Conversation, Message } from "@/lib/types";
 
+type ThreadMessage = Message & { channel?: string };
+
+const channelLabels: Record<string, string> = {
+  whatsapp: "واتساب",
+  instagram: "إنستغرام",
+  email: "بريد",
+  web: "موقع",
+};
+
 type UnifiedItem = {
   key: string;
   clientId: string | null;
@@ -54,12 +63,13 @@ export function Inbox() {
     if (!first) return "";
     return first.clientId ? `client:${first.clientId}` : `conv:${first.id}`;
   });
+  const [targetConvOverride, setTargetConvOverride] = useState<string>("");
   const [filter, setFilter] = useState("all");
   const [query, setQuery] = useState("");
   const [mobileView, setMobileView] = useState<"list" | "thread">(
     initialClientParam ? "thread" : "list",
   );
-  const [thread, setThread] = useState<Message[]>([]);
+  const [thread, setThread] = useState<ThreadMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -145,7 +155,33 @@ export function Inbox() {
       : undefined) ||
     listItems[0];
 
-  const selected = activeItem?.primaryConversation;
+  // ALWAYS prefer a WhatsApp conversation as default reply channel when unified!
+  const pickDefaultReplyConv = (item?: UnifiedItem): Conversation | undefined => {
+    if (!item) return undefined;
+    if (viewMode === "threads") return item.primaryConversation;
+    const waConvs = item.allConversations
+      .filter((c) => c.channel === "whatsapp")
+      .sort((a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime());
+    if (waConvs.length) return waConvs[0];
+    return item.primaryConversation;
+  };
+
+  const selected =
+    (targetConvOverride
+      ? activeItem?.allConversations.find((c) => c.id === targetConvOverride)
+      : undefined) || pickDefaultReplyConv(activeItem);
+
+  const uniqueChannelConvs = useMemo(() => {
+    if (!activeItem) return [] as Conversation[];
+    const byChannel = new Map<string, Conversation>();
+    const sorted = [...activeItem.allConversations].sort(
+      (a, b) => new Date(b.lastMessageAt).getTime() - new Date(a.lastMessageAt).getTime(),
+    );
+    for (const c of sorted) {
+      if (!byChannel.has(c.channel)) byChannel.set(c.channel, c);
+    }
+    return [...byChannel.values()];
+  }, [activeItem]);
   const client = data.clients.find((c) => c.id === activeItem?.clientId);
   const clientOrders = client ? data.orders.filter((o) => o.clientId === client.id) : [];
   const clientOutstanding = client
@@ -164,7 +200,12 @@ export function Inbox() {
     let active = true;
     const isUnifiedClient = viewMode === "unified" && Boolean(activeItem?.clientId);
     const localIds = new Set((activeItem?.allConversations || [selected]).map((c) => c.id));
-    setThread(data.messages.filter((m) => localIds.has(m.conversationId)));
+    const channelMap = new Map(data.conversations.map((c) => [c.id, c.channel]));
+    setThread(
+      data.messages
+        .filter((m) => localIds.has(m.conversationId))
+        .map((m) => ({ ...m, channel: channelMap.get(m.conversationId) })),
+    );
     setLoading(true);
 
     const url = isUnifiedClient
@@ -216,7 +257,10 @@ export function Inbox() {
           }));
         }
         if (Array.isArray(json.messages) && qs) {
-          setThread(json.messages);
+          setThread((curr) => {
+            const pending = curr.filter((m) => m.id.startsWith("temp-"));
+            return pending.length ? [...json.messages, ...pending] : json.messages;
+          });
         }
       } catch {
         // silent poll retry
@@ -259,6 +303,7 @@ export function Inbox() {
 
   async function selectItem(item: UnifiedItem) {
     setSelectedKey(item.key);
+    setTargetConvOverride("");
     setDraft("");
     setDraftEngine("");
     setMobileView("thread");
@@ -312,7 +357,7 @@ export function Inbox() {
     if (!selected || !draft.trim()) return;
     setSending(true);
     const body = draft.trim();
-    const temporary: Message = {
+    const temporary: ThreadMessage = {
       id: `temp-${Date.now()}`,
       conversationId: selected.id,
       direction: "outbound",
@@ -327,6 +372,7 @@ export function Inbox() {
       mediaType: null,
       mediaMime: null,
       mediaFilename: null,
+      channel: selected.channel,
       createdAt: new Date(),
     };
     setThread((current) => [...current, temporary]);
@@ -340,7 +386,9 @@ export function Inbox() {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
       setThread((current) =>
-        current.map((item) => (item.id === temporary.id ? result.record : item)),
+        current.map((item) =>
+          item.id === temporary.id ? { ...result.record, channel: selected.channel } : item,
+        ),
       );
       setData((current) => ({
         ...current,
@@ -418,7 +466,7 @@ export function Inbox() {
       });
       const result = await res.json();
       if (!res.ok) throw new Error(result.error);
-      setThread((curr) => [...curr, result.record]);
+      setThread((curr) => [...curr, { ...result.record, channel: selected.channel }]);
       notify(
         result.delivery === "delivered"
           ? `تم إرسال القالب «${tpl.name}» بنجاح`
@@ -697,6 +745,12 @@ export function Inbox() {
                             message.direction === "outbound" ? "justify-end" : ""
                           }`}
                         >
+                          {uniqueChannelConvs.length > 1 && message.channel && (
+                            <span className="inline-flex items-center gap-1 rounded bg-[#edf1ec] px-1.5 py-0.5 text-[#5b695f]">
+                              <ChannelIcon channel={message.channel} size={9} />
+                              {channelLabels[message.channel] || message.channel}
+                            </span>
+                          )}
                           {message.isAi && <Sparkles size={10} className="text-emerald" />}
                           <span>{message.senderName}</span>
                           <span>·</span>
@@ -752,6 +806,36 @@ export function Inbox() {
               </div>
 
               <footer className="relative border-t border-line bg-white p-3 sm:p-4">
+                {uniqueChannelConvs.length > 0 && (
+                  <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[10px]">
+                    <span className="text-[#8a948c]">الإرسال عبر:</span>
+                    {uniqueChannelConvs.map((conv) => {
+                      const active = selected?.id === conv.id;
+                      return (
+                        <button
+                          key={conv.id}
+                          type="button"
+                          onClick={() => setTargetConvOverride(conv.id)}
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-semibold transition ${
+                            active
+                              ? conv.channel === "whatsapp"
+                                ? "border-emerald bg-[#e8f5ed] text-emerald"
+                                : "border-forest bg-forest text-white"
+                              : "border-line bg-[#f7f9f5] text-[#6d7a71] hover:border-[#b7c6ba]"
+                          }`}
+                        >
+                          <ChannelIcon channel={conv.channel} size={11} />
+                          {channelLabels[conv.channel] || conv.channel}
+                        </button>
+                      );
+                    })}
+                    {selected?.channel !== "whatsapp" && (
+                      <span className="text-[10px] text-[#a06824]">
+                        (يُحفظ داخلياً فقط — اختر «واتساب» للإرسال المباشر)
+                      </span>
+                    )}
+                  </div>
+                )}
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
                     {data.company.autoReplies && (
@@ -825,7 +909,11 @@ export function Inbox() {
                   </span>
                   <Button size="sm" loading={sending} disabled={!draft.trim()} onClick={send}>
                     <Send size={14} />
-                    {data.integrations.outbox ? "إرسال الرد" : "حفظ الرد"}
+                    {selected.channel === "whatsapp" && data.integrations.whatsapp
+                      ? "إرسال عبر واتساب"
+                      : data.integrations.outbox
+                        ? "إرسال الرد"
+                        : "حفظ الرد"}
                   </Button>
                 </div>
               </footer>

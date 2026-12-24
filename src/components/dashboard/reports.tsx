@@ -28,7 +28,7 @@ export function Reports() {
     { label: "1–30 يوم", test: (days: number) => days > 0 && days <= 30 },
     { label: "31–60 يوم", test: (days: number) => days > 30 && days <= 60 },
     { label: "أكثر من 60", test: (days: number) => days > 60 },
-  ].map((bucket) => ({ ...bucket, rows: invoiceRows.filter((item) => !["paid", "draft", "cancelled"].includes(item.status) && bucket.test(Math.floor((Date.now() - new Date(item.dueDate).getTime()) / 86400000))) }));
+  ].map((bucket) => ({ ...bucket, rows: invoiceRows.filter((item) => !["paid", "draft", "cancelled"].includes(item.status) && bucket.test(Math.floor((now - new Date(item.dueDate).getTime()) / 86400000))) }));
 
   function exportReport() {
     downloadCsv(`mudir-report-${new Date().toISOString().slice(0, 10)}.csv`, [["المستند", "العميل", "الإصدار", "الاستحقاق", "الحالة", "الإجمالي", "المحصل", "المتبقي"], ...invoiceRows.map((item) => [item.documentNumber, clients.find((client) => client.id === item.clientId)?.companyName, formatDate(item.issueDate), formatDate(item.dueDate), item.status, item.total, item.paidAmount, Number(item.total) - Number(item.paidAmount)])]);

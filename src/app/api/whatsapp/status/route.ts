@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { desc, eq, isNull, or } from "drizzle-orm";
+import { db } from "@/db";
+import { webhookEvents } from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
 import { detectAiProvider } from "@/lib/workspace";
 import {
@@ -16,11 +19,33 @@ export async function GET(request: Request) {
     const creds = resolveWhatsAppCredentials(auth.company);
     const whatsapp = await inspectWhatsAppConnection(creds);
     const origin = new URL(request.url).origin;
+    const recentWebhooks = await db
+      .select({
+        id: webhookEvents.id,
+        method: webhookEvents.method,
+        phoneNumberId: webhookEvents.phoneNumberId,
+        status: webhookEvents.status,
+        httpStatus: webhookEvents.httpStatus,
+        summary: webhookEvents.summary,
+        errorMessage: webhookEvents.errorMessage,
+        createdAt: webhookEvents.createdAt,
+      })
+      .from(webhookEvents)
+      .where(
+        or(
+          eq(webhookEvents.companyId, auth.user.companyId),
+          isNull(webhookEvents.companyId),
+        ),
+      )
+      .orderBy(desc(webhookEvents.createdAt))
+      .limit(6)
+      .catch(() => []);
 
     return NextResponse.json({
       whatsapp,
       webhookUrl: `${origin}/api/webhooks/whatsapp`,
       verifyTokenConfigured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN),
+      recentWebhooks,
       aiProvider: detectAiProvider(),
       aiModel:
         process.env.GEMINI_API_KEY

@@ -55,10 +55,26 @@ export function isWhatsAppConfigured(
   return Boolean(creds.phoneNumberId && creds.accessToken);
 }
 
+export function toAsciiDigits(input: string): string {
+  return input
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0));
+}
+
 export function normalizeWhatsAppPhone(input: string): string {
-  const digits = input.replace(/[^\d]/g, "");
+  const digits = toAsciiDigits(input).replace(/[^\d]/g, "");
   if (digits.startsWith("00")) return digits.slice(2);
   return digits;
+}
+
+export function phonesMatch(a?: string | null, b?: string | null): boolean {
+  if (!a || !b) return false;
+  const na = normalizeWhatsAppPhone(a);
+  const nb = normalizeWhatsAppPhone(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  if (na.length >= 9 && nb.length >= 9 && na.slice(-9) === nb.slice(-9)) return true;
+  return false;
 }
 
 export function validateWhatsAppPhone(
