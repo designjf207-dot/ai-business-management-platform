@@ -3,42 +3,55 @@ import { eq, desc, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
 import { companies, webhookEvents } from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
-import { detectAiProvider } from "@/lib/workspace";
+import { DEMO_EMAIL, detectAiProvider } from "@/lib/workspace";
 import { isDirectEmailConfigured } from "@/lib/email";
 import {
   inspectWhatsAppConnection,
-  resolveWhatsAppCredentials,
   sendWhatsAppTemplate,
   sendWhatsAppText,
 } from "@/lib/whatsapp";
+import {
+  resolveWhatsAppCredentialsForCompany,
+  savePlatformWhatsAppConfig,
+} from "@/lib/platform";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
     const auth = await requireAuth();
-    const creds = resolveWhatsAppCredentials(auth.company);
+    const { creds } = await resolveWhatsAppCredentialsForCompany(auth.company);
     const whatsapp = await inspectWhatsAppConnection(creds);
     // Persist latest token health so global warning banners stay accurate
     if (whatsapp.configured) {
-      await db
-        .update(companies)
-        .set({
-          whatsappTokenType:
-            whatsapp.tokenType === "unknown"
-              ? whatsapp.tokenIsPermanent
-                ? "permanent"
-                : auth.company.whatsappTokenType
-              : whatsapp.tokenType,
-          whatsappTokenExpiresAt: whatsapp.tokenExpiresAt
-            ? new Date(whatsapp.tokenExpiresAt)
-            : whatsapp.tokenIsPermanent
-              ? null
-              : auth.company.whatsappTokenExpiresAt,
-          whatsappTokenLastCheckedAt: new Date(),
-        })
-        .where(eq(companies.id, auth.user.companyId))
-        .catch(() => undefined);
+      const nextType =
+        whatsapp.tokenType === "unknown"
+          ? whatsapp.tokenIsPermanent
+            ? "permanent"
+            : auth.company.whatsappTokenType
+          : whatsapp.tokenType;
+      const nextExpires = whatsapp.tokenExpiresAt
+        ? new Date(whatsapp.tokenExpiresAt)
+        : whatsapp.tokenIsPermanent
+          ? null
+          : undefined;
+      if (creds.source === "platform") {
+        await savePlatformWhatsAppConfig({
+          tokenType: nextType || undefined,
+          ...(nextExpires !== undefined ? { tokenExpiresAt: nextExpires } : {}),
+          tokenLastCheckedAt: new Date(),
+        }).catch(() => undefined);
+      } else if (creds.source === "company") {
+        await db
+          .update(companies)
+          .set({
+            whatsappTokenType: nextType,
+            ...(nextExpires !== undefined ? { whatsappTokenExpiresAt: nextExpires } : {}),
+            whatsappTokenLastCheckedAt: new Date(),
+          })
+          .where(eq(companies.id, auth.user.companyId))
+          .catch(() => undefined);
+      }
     }
     const origin = new URL(request.url).origin;
     const recentWebhooks = await db
@@ -69,6 +82,7 @@ export async function GET(request: Request) {
       verifyTokenConfigured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN),
       emailDirectConfigured: isDirectEmailConfigured(),
       inboxWebhookConfigured: Boolean(process.env.INBOX_WEBHOOK_TOKEN),
+      isDemo: auth.user.email.toLowerCase() === DEMO_EMAIL,
       recentWebhooks,
       aiProvider: detectAiProvider(),
       aiModel:
@@ -100,7 +114,7 @@ export async function POST(request: Request) {
     const text =
       String(body.message || "").trim() ||
       `رسالة اختبار من منصة مُدير (${auth.company.name}) — الربط يعمل بنجاح ✅`;
-    const creds = resolveWhatsAppCredentials(auth.company);
+    const { creds } = await resolveWhatsAppCredentialsForCompany(auth.company);
 
     const result =
       mode === "template"

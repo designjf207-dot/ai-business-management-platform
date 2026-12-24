@@ -9,8 +9,18 @@ export type WhatsAppCredentials = {
   accessToken: string;
   appId?: string;
   appSecret?: string;
-  source: "company" | "env" | "none";
+  source: "company" | "platform" | "env" | "none";
 };
+
+export type PlatformWhatsAppConfig = {
+  phoneNumberId: string;
+  accessToken: string;
+  appId?: string;
+  appSecret?: string;
+  tokenType?: string;
+  tokenExpiresAt?: Date | null;
+  sharedEnabled?: boolean;
+} | null;
 
 export function resolveWhatsAppCredentials(
   company?: Partial<
@@ -23,32 +33,62 @@ export function resolveWhatsAppCredentials(
       | "whatsappAppSecret"
     >
   > | null,
+  platform?: PlatformWhatsAppConfig,
 ): WhatsAppCredentials {
-  const envCompanyId = process.env.WHATSAPP_COMPANY_ID?.trim();
-  const isEnvOwner = !envCompanyId || !company?.id || company.id === envCompanyId;
-
   const companyPhoneId = company?.whatsappPhoneNumberId?.trim() || "";
   const companyToken = company?.whatsappAccessToken?.trim() || "";
   const companyAppId = company?.whatsappAppId?.trim() || "";
   const companySecret = company?.whatsappAppSecret?.trim() || "";
 
-  const envPhoneId = isEnvOwner ? process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || "" : "";
-  const envToken = isEnvOwner ? process.env.WHATSAPP_ACCESS_TOKEN?.trim() || "" : "";
-  const envAppId = isEnvOwner ? process.env.WHATSAPP_APP_ID?.trim() || "" : "";
-  const envSecret = isEnvOwner ? process.env.WHATSAPP_APP_SECRET?.trim() || "" : "";
+  const platActive = Boolean(platform && platform.sharedEnabled !== false);
+  const platPhoneId = platActive ? platform?.phoneNumberId?.trim() || "" : "";
+  const platToken = platActive ? platform?.accessToken?.trim() || "" : "";
+  const platAppId = platActive ? platform?.appId?.trim() || "" : "";
+  const platSecret = platActive ? platform?.appSecret?.trim() || "" : "";
 
-  const phoneNumberId = companyPhoneId || envPhoneId;
-  const accessToken = companyToken || envToken;
-  const appId = companyAppId || envAppId || undefined;
-  const appSecret = companySecret || envSecret || undefined;
+  const envPhoneId = process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || "";
+  const envToken = process.env.WHATSAPP_ACCESS_TOKEN?.trim() || "";
+  const envAppId = process.env.WHATSAPP_APP_ID?.trim() || "";
+  const envSecret = process.env.WHATSAPP_APP_SECRET?.trim() || "";
 
-  if (phoneNumberId && accessToken) {
+  const appId = companyAppId || platAppId || envAppId || undefined;
+  const appSecret = companySecret || platSecret || envSecret || undefined;
+
+  // 1) Company-specific complete override
+  if (companyPhoneId && companyToken) {
+    return { phoneNumberId: companyPhoneId, accessToken: companyToken, appId, appSecret, source: "company" };
+  }
+
+  // 2) Platform-wide shared token (works for ALL existing & newly registered companies!)
+  if ((companyPhoneId || platPhoneId) && platToken) {
     return {
-      phoneNumberId,
-      accessToken,
+      phoneNumberId: companyPhoneId || platPhoneId,
+      accessToken: platToken,
       appId,
       appSecret,
-      source: companyPhoneId || companyToken ? "company" : "env",
+      source: companyPhoneId ? "company" : "platform",
+    };
+  }
+
+  // 3) Company token paired with platform/env phoneNumberId
+  if (companyToken && (platPhoneId || envPhoneId)) {
+    return {
+      phoneNumberId: platPhoneId || envPhoneId,
+      accessToken: companyToken,
+      appId,
+      appSecret,
+      source: "company",
+    };
+  }
+
+  // 4) Platform-wide env fallback (shared across all companies!)
+  if (envPhoneId && envToken) {
+    return {
+      phoneNumberId: companyPhoneId || envPhoneId,
+      accessToken: envToken,
+      appId,
+      appSecret,
+      source: "env",
     };
   }
 
@@ -300,7 +340,7 @@ export type WhatsAppTokenType = "permanent" | "long_lived" | "temporary" | "unkn
 
 export type WhatsAppConnectionReport = {
   configured: boolean;
-  source: "company" | "env" | "none";
+  source: "company" | "platform" | "env" | "none";
   phoneNumberId: string;
   appIdConfigured: boolean;
   appSecretConfigured: boolean;

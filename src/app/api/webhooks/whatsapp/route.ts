@@ -7,12 +7,12 @@ import {
   fetchWhatsAppMedia,
   normalizeWhatsAppPhone,
   phonesMatch,
-  resolveWhatsAppCredentials,
   transcribeAudioWithGemini,
   translateMetaError,
   verifyMetaSignature,
   verifyTokenMatches,
 } from "@/lib/whatsapp";
+import { resolveWhatsAppCredentialsForCompany } from "@/lib/platform";
 
 export const dynamic = "force-dynamic";
 
@@ -312,7 +312,7 @@ export async function POST(request: Request) {
           preliminaryCompany;
         if (!targetCompany) continue;
         const companyId = targetCompany.id;
-        const waCreds = resolveWhatsAppCredentials(targetCompany);
+        const { creds: waCreds } = await resolveWhatsAppCredentialsForCompany(targetCompany);
 
         for (const statusItem of value.statuses ?? []) {
           if (!statusItem.id || !statusItem.status) continue;

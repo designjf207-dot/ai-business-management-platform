@@ -3,7 +3,8 @@ import { db } from "@/db";
 import { clients, companies, invoices, tasks } from "@/db/schema";
 import { logActivity } from "@/lib/resource-service";
 import { formatMoney } from "@/lib/utils";
-import { resolveWhatsAppCredentials, sendWhatsAppText } from "@/lib/whatsapp";
+import { sendWhatsAppText } from "@/lib/whatsapp";
+import { resolveWhatsAppCredentialsForCompany } from "@/lib/platform";
 
 export async function runAutomation(companyId: string) {
   const [company] = await db.select().from(companies).where(eq(companies.id, companyId)).limit(1);
@@ -18,11 +19,11 @@ export async function runAutomation(companyId: string) {
   let failed = 0;
   const now = Date.now();
   const webhook = process.env.REMINDER_WEBHOOK_URL;
-  const waCreds = resolveWhatsAppCredentials(company);
+  const { creds: waCreds } = await resolveWhatsAppCredentialsForCompany(company);
   const waAutoEnabled =
     Boolean(waCreds.phoneNumberId && waCreds.accessToken) &&
     (Boolean(company.whatsappAutoReminders) ||
-      (waCreds.source === "env" && process.env.WHATSAPP_AUTO_REMINDERS === "true"));
+      (waCreds.source !== "company" && process.env.WHATSAPP_AUTO_REMINDERS === "true"));
 
   for (const invoice of invoiceRows) {
     const due = new Date(invoice.dueDate).getTime();

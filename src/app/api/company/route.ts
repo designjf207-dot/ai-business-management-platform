@@ -3,12 +3,15 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { companies } from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
-import { safeCompany } from "@/lib/workspace";
+import { DEMO_EMAIL, safeCompany } from "@/lib/workspace";
 import {
   exchangeLongLivedToken,
   inspectWhatsAppConnection,
-  resolveWhatsAppCredentials,
 } from "@/lib/whatsapp";
+import {
+  resolveWhatsAppCredentialsForCompany,
+  savePlatformWhatsAppConfig,
+} from "@/lib/platform";
 
 export async function PATCH(request: Request) {
   try {
@@ -90,7 +93,7 @@ export async function PATCH(request: Request) {
         whatsappAppSecret:
           patch.whatsappAppSecret ?? auth.company.whatsappAppSecret,
       };
-      const creds = resolveWhatsAppCredentials(merged);
+      const { creds } = await resolveWhatsAppCredentialsForCompany(merged);
       if (creds.accessToken && creds.phoneNumberId) {
         let report = await inspectWhatsAppConnection(creds);
         // Auto-upgrade short-lived tokens to 60-day long-lived when App ID + Secret exist!
@@ -157,13 +160,43 @@ export async function PATCH(request: Request) {
       }
     }
 
+    const applyToAll = body.applyToAllCompanies === true;
+    const isDemo = auth.user.email.toLowerCase() === DEMO_EMAIL;
+    let appliedPlatformWide = false;
+
+    if (applyToAll && !isDemo && (tokenChanged || secretChanged || appIdChanged || body.whatsappPhoneNumberId !== undefined)) {
+      const effectivePhoneId =
+        patch.whatsappPhoneNumberId ||
+        auth.company.whatsappPhoneNumberId ||
+        process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() ||
+        "";
+      await savePlatformWhatsAppConfig({
+        ...(effectivePhoneId ? { phoneNumberId: effectivePhoneId } : {}),
+        ...(patch.whatsappAccessToken ? { accessToken: patch.whatsappAccessToken } : {}),
+        ...(patch.whatsappAppId ? { appId: patch.whatsappAppId } : {}),
+        ...(patch.whatsappAppSecret ? { appSecret: patch.whatsappAppSecret } : {}),
+        ...(patch.whatsappTokenType !== undefined ? { tokenType: patch.whatsappTokenType } : {}),
+        ...(patch.whatsappTokenExpiresAt !== undefined
+          ? { tokenExpiresAt: patch.whatsappTokenExpiresAt }
+          : {}),
+        tokenLastCheckedAt: new Date(),
+        sharedEnabled: true,
+      });
+      appliedPlatformWide = true;
+    }
+
     const [record] = await db
       .update(companies)
       .set(patch)
       .where(eq(companies.id, auth.user.companyId))
       .returning();
 
-    return NextResponse.json({ record: safeCompany(record), tokenUpgrade });
+    return NextResponse.json({
+      record: safeCompany(record),
+      tokenUpgrade,
+      appliedPlatformWide,
+      platformBlockedForDemo: applyToAll && isDemo,
+    });
   } catch {
     return NextResponse.json({ error: "تعذر حفظ الإعدادات" }, { status: 500 });
   }

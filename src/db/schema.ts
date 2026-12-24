@@ -288,3 +288,18 @@ export const webhookEvents = pgTable(
     index("webhook_events_company_idx").on(table.companyId, table.createdAt),
   ],
 );
+
+export const platformSettings = pgTable("platform_settings", {
+  key: text("key").primaryKey(),
+  whatsappPhoneNumberId: text("whatsapp_phone_number_id").notNull().default(""),
+  whatsappAccessToken: text("whatsapp_access_token").notNull().default(""),
+  whatsappAppId: text("whatsapp_app_id").notNull().default(""),
+  whatsappAppSecret: text("whatsapp_app_secret").notNull().default(""),
+  whatsappTokenType: text("whatsapp_token_type").notNull().default(""),
+  whatsappTokenExpiresAt: timestamp("whatsapp_token_expires_at", { withTimezone: true }),
+  whatsappTokenLastCheckedAt: timestamp("whatsapp_token_last_checked_at", { withTimezone: true }),
+  sharedEnabled: boolean("shared_enabled").notNull().default(true),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export type PlatformSettings = typeof platformSettings.$inferSelect;

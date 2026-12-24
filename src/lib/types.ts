@@ -56,7 +56,7 @@ export type WorkspaceData = {
     openAI: boolean;
     aiProvider: "gemini" | "openrouter" | "openai" | "local";
     whatsapp: boolean;
-    whatsappSource: "company" | "env" | "none";
+    whatsappSource: "company" | "platform" | "env" | "none";
     whatsappAppIdConfigured: boolean;
     whatsappAppSecret: boolean;
     whatsappAutoReminders: boolean;

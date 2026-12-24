@@ -47,7 +47,7 @@ type WebhookEventLog = {
 type HealthReport = {
   whatsapp: {
     configured: boolean;
-    source: "company" | "env" | "none";
+    source: "company" | "platform" | "env" | "none";
     phoneNumberId: string;
     appIdConfigured?: boolean;
     appSecretConfigured: boolean;
@@ -82,6 +82,7 @@ export function Settings() {
   const [waAppId, setWaAppId] = useState(data.company.whatsappAppId || "");
   const [waToken, setWaToken] = useState("");
   const [waSecret, setWaSecret] = useState("");
+  const [applyAllCompanies, setApplyAllCompanies] = useState(!data.integrations.isDemo);
   const [upgradingToken, setUpgradingToken] = useState(false);
   const [upgradeResult, setUpgradeResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -129,6 +130,7 @@ export function Settings() {
       whatsappPhoneNumberId: waPhoneId,
       whatsappAppId: waAppId,
       whatsappAutoReminders: waAutoReminders,
+      applyToAllCompanies: applyAllCompanies,
       ...(waToken.trim() ? { whatsappAccessToken: waToken.trim() } : {}),
       ...(waSecret.trim() ? { whatsappAppSecret: waSecret.trim() } : {}),
     };
@@ -159,9 +161,13 @@ export function Settings() {
       if (result.tokenUpgrade?.message) {
         setUpgradeResult({
           ok: result.tokenUpgrade.upgraded || result.tokenUpgrade.tokenType === "permanent",
-          text: result.tokenUpgrade.message,
+          text: `${result.tokenUpgrade.message}${result.appliedPlatformWide ? " · تم تعميمه على جميع الشركات الحالية والجديدة." : ""}`,
         });
         notify(result.tokenUpgrade.message, result.tokenUpgrade.upgraded || result.tokenUpgrade.tokenType === "permanent" ? "success" : "error");
+      } else if (result.appliedPlatformWide) {
+        notify("تم حفظ الإعدادات وتطبيق ربط واتساب على جميع الشركات الحالية والجديدة ✅");
+      } else if (result.platformBlockedForDemo) {
+        notify("حُفظ في حساب التجربة فقط — سجّل دخول بحساب شركتك لتعميمه على المنصة كاملة.", "error");
       } else {
         notify("تم حفظ إعدادات الشركة والربط بنجاح");
       }
@@ -184,6 +190,7 @@ export function Settings() {
           ...(waToken.trim() ? { accessToken: waToken.trim() } : {}),
           ...(waAppId.trim() ? { appId: waAppId.trim() } : {}),
           ...(waSecret.trim() ? { appSecret: waSecret.trim() } : {}),
+          applyToAllCompanies: applyAllCompanies,
         }),
       });
       const json = await res.json();
@@ -588,12 +595,22 @@ export function Settings() {
                   </p>
                 </div>
               </div>
-              <Badge tone={health?.whatsapp.source === "company" ? "green" : health?.whatsapp.source === "env" ? "blue" : "gray"}>
-                {health?.whatsapp.source === "company"
-                  ? "ربط خاص بالشركة"
-                  : health?.whatsapp.source === "env"
-                    ? "ربط النظام"
-                    : "غير مضبوط"}
+              <Badge
+                tone={
+                  health?.whatsapp.source === "platform" || health?.whatsapp.source === "company"
+                    ? "green"
+                    : health?.whatsapp.source === "env"
+                      ? "blue"
+                      : "gray"
+                }
+              >
+                {health?.whatsapp.source === "platform"
+                  ? "ربط المنصة (كل الشركات)"
+                  : health?.whatsapp.source === "company"
+                    ? "ربط خاص بالشركة"
+                    : health?.whatsapp.source === "env"
+                      ? "ربط النظام"
+                      : "غير مضبوط"}
               </Badge>
             </div>
 
@@ -754,6 +771,16 @@ export function Settings() {
             </div>
 
             <div className="mt-3 divide-y divide-line border-t border-line pt-1">
+              <Toggle
+                checked={applyAllCompanies}
+                onChange={setApplyAllCompanies}
+                label="تطبيق هذا الرمز على المنصة كاملة (كل الشركات الحالية والجديدة)"
+                description={
+                  data.integrations.isDemo
+                    ? "لحماية الشركات الحقيقية، التعميم على المنصة متاح فقط من داخل حساب شركتك (وليس الحساب التجريبي)."
+                    : "عند تفعيل هذا الخيار، ترث كل شركة حالية وأي شركة جديدة تُسجّل مستقبلاً هذا الربط تلقائياً ما لم تُدخل رقماً خاصاً بها."
+                }
+              />
               <Toggle
                 checked={waAutoReminders}
                 onChange={setWaAutoReminders}

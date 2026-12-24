@@ -15,7 +15,7 @@ import {
 } from "@/db/schema";
 import { getAuthContext, safeUser } from "@/lib/auth";
 import { runAutomation } from "@/lib/automation";
-import { resolveWhatsAppCredentials } from "@/lib/whatsapp";
+import { resolveWhatsAppCredentialsForCompany } from "@/lib/platform";
 import { isDirectEmailConfigured } from "@/lib/email";
 import { computeWhatsAppTokenStatus } from "@/lib/utils";
 import type { SafeCompany, WorkspaceData } from "@/lib/types";
@@ -72,12 +72,21 @@ export async function getWorkspaceData(): Promise<WorkspaceData | null> {
   ]);
 
   const company = refreshedCompany[0] || auth.company;
-  const waCreds = resolveWhatsAppCredentials(company);
+  const { creds: waCreds, platform: waPlatform } =
+    await resolveWhatsAppCredentialsForCompany(company);
   const waReady = Boolean(waCreds.phoneNumberId && waCreds.accessToken);
+  const effectiveTokenType =
+    waCreds.source === "platform"
+      ? waPlatform?.tokenType || ""
+      : company.whatsappTokenType || "";
+  const effectiveTokenExpiresAt =
+    waCreds.source === "platform"
+      ? waPlatform?.tokenExpiresAt ?? null
+      : company.whatsappTokenExpiresAt;
   const autoRemindersWa =
     waReady &&
     (Boolean(company.whatsappAutoReminders) ||
-      (waCreds.source === "env" && process.env.WHATSAPP_AUTO_REMINDERS === "true"));
+      (waCreds.source !== "company" && process.env.WHATSAPP_AUTO_REMINDERS === "true"));
   const aiProvider = detectAiProvider();
 
   return {
@@ -105,11 +114,11 @@ export async function getWorkspaceData(): Promise<WorkspaceData | null> {
       whatsappAutoReminders: Boolean(autoRemindersWa),
       whatsappTokenStatus: computeWhatsAppTokenStatus(
         waReady,
-        company.whatsappTokenExpiresAt,
-        company.whatsappTokenType,
+        effectiveTokenExpiresAt,
+        effectiveTokenType,
       ),
-      whatsappTokenType: company.whatsappTokenType || "",
-      whatsappTokenExpiresAt: company.whatsappTokenExpiresAt,
+      whatsappTokenType: effectiveTokenType,
+      whatsappTokenExpiresAt: effectiveTokenExpiresAt,
       emailDirect: isDirectEmailConfigured(),
       isDemo: auth.user.email.toLowerCase() === DEMO_EMAIL,
     },

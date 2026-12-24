@@ -13,7 +13,8 @@ import {
   type OrderItem,
 } from "@/db/schema";
 import type { ResourceName } from "@/lib/types";
-import { resolveWhatsAppCredentials, sendWhatsAppText, toAsciiDigits } from "@/lib/whatsapp";
+import { sendWhatsAppText, toAsciiDigits } from "@/lib/whatsapp";
+import { resolveWhatsAppCredentialsForCompany } from "@/lib/platform";
 import { isDirectEmailConfigured, sendDirectEmail } from "@/lib/email";
 import { normalizeInstagramHandle } from "@/lib/utils";
 
@@ -216,7 +217,7 @@ export async function createResource(resource: ResourceName, companyId: string, 
         let externalId: string | null = null;
         let errorMessage: string | null = null;
         const [company] = await db.select().from(companies).where(eq(companies.id, companyId)).limit(1);
-        const waCreds = resolveWhatsAppCredentials(company);
+        const { creds: waCreds } = await resolveWhatsAppCredentialsForCompany(company);
         if (record.channel === "whatsapp" && waCreds.phoneNumberId && waCreds.accessToken && record.clientId) {
           const [client] = await db
             .select({ phone: clients.phone, companyName: clients.companyName })

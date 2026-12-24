@@ -4,10 +4,10 @@ import { db } from "@/db";
 import { clients, conversations, messages } from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
 import {
-  resolveWhatsAppCredentials,
   sendWhatsAppTemplate,
   sendWhatsAppText,
 } from "@/lib/whatsapp";
+import { resolveWhatsAppCredentialsForCompany } from "@/lib/platform";
 import { isDirectEmailConfigured, sendDirectEmail } from "@/lib/email";
 
 type Context = { params: Promise<{ id: string }> };
@@ -110,7 +110,7 @@ export async function POST(request: Request, context: Context) {
     let delivery: "recorded" | "delivered" | "failed" = "recorded";
     let deliveryError: string | undefined;
 
-    const waCreds = resolveWhatsAppCredentials(auth.company);
+    const { creds: waCreds } = await resolveWhatsAppCredentialsForCompany(auth.company);
     const waReady = Boolean(waCreds.phoneNumberId && waCreds.accessToken);
     const skipAutoSend = input.handoff === true;
 

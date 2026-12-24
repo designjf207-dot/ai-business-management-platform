@@ -3,12 +3,15 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { companies } from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
-import { safeCompany } from "@/lib/workspace";
+import { DEMO_EMAIL, safeCompany } from "@/lib/workspace";
 import {
   exchangeLongLivedToken,
   inspectWhatsAppConnection,
-  resolveWhatsAppCredentials,
 } from "@/lib/whatsapp";
+import {
+  resolveWhatsAppCredentialsForCompany,
+  savePlatformWhatsAppConfig,
+} from "@/lib/platform";
 
 export async function POST(request: Request) {
   try {
@@ -17,6 +20,7 @@ export async function POST(request: Request) {
       accessToken?: string;
       appId?: string;
       appSecret?: string;
+      applyToAllCompanies?: boolean;
     };
 
     const rawToken =
@@ -32,7 +36,7 @@ export async function POST(request: Request) {
       process.env.WHATSAPP_APP_SECRET?.trim() ||
       "";
 
-    const creds = resolveWhatsAppCredentials({
+    const { creds } = await resolveWhatsAppCredentialsForCompany({
       ...auth.company,
       whatsappAccessToken: rawToken || auth.company.whatsappAccessToken,
       whatsappAppId: appId || auth.company.whatsappAppId,
@@ -91,6 +95,22 @@ export async function POST(request: Request) {
       .where(eq(companies.id, auth.user.companyId))
       .returning();
 
+    const isDemo = auth.user.email.toLowerCase() === DEMO_EMAIL;
+    let appliedPlatformWide = false;
+    if (body.applyToAllCompanies === true && !isDemo) {
+      await savePlatformWhatsAppConfig({
+        ...(creds.phoneNumberId ? { phoneNumberId: creds.phoneNumberId } : {}),
+        accessToken: exchanged.accessToken,
+        ...(creds.appId ? { appId: creds.appId } : {}),
+        ...(creds.appSecret ? { appSecret: creds.appSecret } : {}),
+        tokenType,
+        tokenExpiresAt: expiresAt,
+        tokenLastCheckedAt: new Date(),
+        sharedEnabled: true,
+      });
+      appliedPlatformWide = true;
+    }
+
     const days = expiresAt
       ? Math.max(0, Math.floor((expiresAt.getTime() - Date.now()) / 86400000))
       : null;
@@ -98,12 +118,13 @@ export async function POST(request: Request) {
     return NextResponse.json({
       ok: true,
       tokenType,
+      appliedPlatformWide,
       expiresAt: expiresAt?.toISOString() || null,
       daysRemaining: days,
       message:
         tokenType === "permanent"
-          ? "تم الحفظ — رمز دائم لا ينتهي أبداً."
-          : `تمت ترقية الرمز بنجاح إلى رمز طويل الأمد صالح لـ ${days ?? 60} يوماً.`,
+          ? `تم الحفظ${appliedPlatformWide ? " على المنصة كاملة" : ""} — رمز دائم لا ينتهي أبداً.`
+          : `تمت ترقية الرمز بنجاح${appliedPlatformWide ? " على المنصة كاملة" : ""} إلى رمز طويل الأمد صالح لـ ${days ?? 60} يوماً.`,
       record: safeCompany(updated),
       whatsapp: report,
     });

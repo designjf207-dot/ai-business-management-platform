@@ -3,7 +3,11 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { companies, tasks } from "@/db/schema";
 import { runAutomation } from "@/lib/automation";
-import { inspectWhatsAppConnection, resolveWhatsAppCredentials } from "@/lib/whatsapp";
+import { inspectWhatsAppConnection } from "@/lib/whatsapp";
+import {
+  resolveWhatsAppCredentialsForCompany,
+  savePlatformWhatsAppConfig,
+} from "@/lib/platform";
 
 export const dynamic = "force-dynamic";
 
@@ -28,27 +32,37 @@ export async function GET(request: Request) {
 
       // Proactive WhatsApp token health check & alert task before expiration
       let tokenHealth: string = "not_configured";
-      const creds = resolveWhatsAppCredentials(company);
+      const { creds } = await resolveWhatsAppCredentialsForCompany(company);
       if (creds.phoneNumberId && creds.accessToken) {
         const report = await inspectWhatsAppConnection(creds);
-        await db
-          .update(companies)
-          .set({
-            whatsappTokenType:
-              report.tokenType === "unknown"
-                ? report.tokenIsPermanent
-                  ? "permanent"
-                  : company.whatsappTokenType
-                : report.tokenType,
-            whatsappTokenExpiresAt: report.tokenExpiresAt
-              ? new Date(report.tokenExpiresAt)
-              : report.tokenIsPermanent
-                ? null
-                : company.whatsappTokenExpiresAt,
-            whatsappTokenLastCheckedAt: new Date(),
-          })
-          .where(eq(companies.id, company.id))
-          .catch(() => undefined);
+        const nextType =
+          report.tokenType === "unknown"
+            ? report.tokenIsPermanent
+              ? "permanent"
+              : company.whatsappTokenType
+            : report.tokenType;
+        const nextExpires = report.tokenExpiresAt
+          ? new Date(report.tokenExpiresAt)
+          : report.tokenIsPermanent
+            ? null
+            : undefined;
+        if (creds.source === "platform") {
+          await savePlatformWhatsAppConfig({
+            tokenType: nextType || undefined,
+            ...(nextExpires !== undefined ? { tokenExpiresAt: nextExpires } : {}),
+            tokenLastCheckedAt: new Date(),
+          }).catch(() => undefined);
+        } else if (creds.source === "company") {
+          await db
+            .update(companies)
+            .set({
+              whatsappTokenType: nextType,
+              ...(nextExpires !== undefined ? { whatsappTokenExpiresAt: nextExpires } : {}),
+              whatsappTokenLastCheckedAt: new Date(),
+            })
+            .where(eq(companies.id, company.id))
+            .catch(() => undefined);
+        }
 
         const expiringSoon =
           report.tokenValid &&

@@ -3,7 +3,8 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
 import { conversations, messages } from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
-import { fetchWhatsAppMedia, resolveWhatsAppCredentials } from "@/lib/whatsapp";
+import { fetchWhatsAppMedia } from "@/lib/whatsapp";
+import { resolveWhatsAppCredentialsForCompany } from "@/lib/platform";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,7 @@ export async function GET(_request: Request, context: Context) {
       return NextResponse.json({ error: "الوسائط غير موجودة" }, { status: 404 });
     }
 
-    const creds = resolveWhatsAppCredentials(auth.company);
+    const { creds } = await resolveWhatsAppCredentialsForCompany(auth.company);
     const result = await fetchWhatsAppMedia(mediaId, creds);
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: 502 });
