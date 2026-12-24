@@ -185,11 +185,15 @@ export async function PATCH(request: Request) {
       appliedPlatformWide = true;
     }
 
-    const [record] = await db
-      .update(companies)
-      .set(patch)
-      .where(eq(companies.id, auth.user.companyId))
-      .returning();
+    let record = auth.company;
+    if (Object.keys(patch).length > 0) {
+      const [updated] = await db
+        .update(companies)
+        .set(patch)
+        .where(eq(companies.id, auth.user.companyId))
+        .returning();
+      if (updated) record = updated;
+    }
 
     return NextResponse.json({
       record: safeCompany(record),
