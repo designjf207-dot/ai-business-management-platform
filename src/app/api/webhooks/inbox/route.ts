@@ -3,6 +3,7 @@ import { and, eq, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { clients, conversations, messages } from "@/db/schema";
 import { logActivity } from "@/lib/resource-service";
+import { normalizeInstagramHandle } from "@/lib/utils";
 
 export async function POST(request: Request) {
   const configuredToken = process.env.INBOX_WEBHOOK_TOKEN;
@@ -17,6 +18,9 @@ export async function POST(request: Request) {
     const customer = input.customer || {};
     const email = String(customer.email || "").trim().toLowerCase();
     const phone = String(customer.phone || "").trim();
+    const instagramHandle = normalizeInstagramHandle(
+      String(customer.instagramHandle || customer.instagram || ""),
+    );
     const name = String(customer.name || "عميل").trim();
     const companyName = String(customer.companyName || name).trim();
     if (!companyId || !body || !["whatsapp", "email", "instagram", "web"].includes(channel)) return NextResponse.json({ error: "companyId, message, and a supported channel are required" }, { status: 400 });
@@ -27,11 +31,52 @@ export async function POST(request: Request) {
       if (existing) return NextResponse.json({ ok: true, duplicate: true, conversationId: existing.conversationId, messageId: existing.id });
     }
     const result = await db.transaction(async (tx) => {
-      let client = email || phone ? (await tx.select().from(clients).where(and(eq(clients.companyId, companyId), or(email ? eq(clients.email, email) : undefined, phone ? eq(clients.phone, phone) : undefined))).limit(1))[0] : undefined;
+      let client =
+        email || phone || instagramHandle
+          ? (
+              await tx
+                .select()
+                .from(clients)
+                .where(
+                  and(
+                    eq(clients.companyId, companyId),
+                    or(
+                      email ? eq(clients.email, email) : undefined,
+                      phone ? eq(clients.phone, phone) : undefined,
+                      instagramHandle
+                        ? eq(clients.instagramHandle, instagramHandle)
+                        : undefined,
+                    ),
+                  ),
+                )
+                .limit(1)
+            )[0]
+          : undefined;
       if (!client) {
-        [client] = await tx.insert(clients).values({ companyId, name, companyName, email, phone, status: "lead", notes: "أُنشئ الملف تلقائياً من رسالة واردة عبر webhook." }).returning();
+        [client] = await tx
+          .insert(clients)
+          .values({
+            companyId,
+            name,
+            companyName,
+            email,
+            phone,
+            instagramHandle,
+            status: "lead",
+            notes: "أُنشئ الملف تلقائياً من رسالة واردة عبر webhook.",
+          })
+          .returning();
       } else {
-        [client] = await tx.update(clients).set({ lastContactAt: new Date(), updatedAt: new Date() }).where(eq(clients.id, client.id)).returning();
+        [client] = await tx
+          .update(clients)
+          .set({
+            lastContactAt: new Date(),
+            updatedAt: new Date(),
+            ...(!client.instagramHandle && instagramHandle ? { instagramHandle } : {}),
+            ...(!client.email && email ? { email } : {}),
+          })
+          .where(eq(clients.id, client.id))
+          .returning();
       }
       let conversation = (await tx.select().from(conversations).where(and(eq(conversations.companyId, companyId), eq(conversations.clientId, client.id), eq(conversations.channel, channel), ne(conversations.status, "resolved"))).limit(1))[0];
       if (!conversation) {

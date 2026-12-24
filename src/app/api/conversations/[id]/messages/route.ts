@@ -8,6 +8,7 @@ import {
   sendWhatsAppTemplate,
   sendWhatsAppText,
 } from "@/lib/whatsapp";
+import { isDirectEmailConfigured, sendDirectEmail } from "@/lib/email";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -111,8 +112,11 @@ export async function POST(request: Request, context: Context) {
 
     const waCreds = resolveWhatsAppCredentials(auth.company);
     const waReady = Boolean(waCreds.phoneNumberId && waCreds.accessToken);
+    const skipAutoSend = input.handoff === true;
 
-    if (conversation.channel === "whatsapp" && waReady) {
+    if (skipAutoSend) {
+      delivery = "recorded";
+    } else if (conversation.channel === "whatsapp" && waReady) {
       const client = conversation.clientId
         ? (
             await db
@@ -163,6 +167,58 @@ export async function POST(request: Request, context: Context) {
       } else {
         delivery = "failed";
         deliveryError = "رقم هاتف العميل غير مسجّل.";
+        record = (
+          await db
+            .update(messages)
+            .set({ deliveryStatus: "failed", errorMessage: deliveryError })
+            .where(eq(messages.id, inserted.id))
+            .returning()
+        )[0];
+      }
+    } else if (conversation.channel === "email" && isDirectEmailConfigured()) {
+      const client = conversation.clientId
+        ? (
+            await db
+              .select()
+              .from(clients)
+              .where(eq(clients.id, conversation.clientId))
+              .limit(1)
+          )[0]
+        : undefined;
+      if (client?.email) {
+        const emailResult = await sendDirectEmail({
+          to: client.email,
+          subject: conversation.subject,
+          text: body,
+          fromName: auth.company.name,
+        });
+        if (emailResult.ok) {
+          delivery = "delivered";
+          record = (
+            await db
+              .update(messages)
+              .set({
+                deliveryStatus: "delivered",
+                externalId: emailResult.messageId,
+                errorMessage: null,
+              })
+              .where(eq(messages.id, inserted.id))
+              .returning()
+          )[0];
+        } else {
+          delivery = "failed";
+          deliveryError = emailResult.error;
+          record = (
+            await db
+              .update(messages)
+              .set({ deliveryStatus: "failed", errorMessage: emailResult.error })
+              .where(eq(messages.id, inserted.id))
+              .returning()
+          )[0];
+        }
+      } else {
+        delivery = "failed";
+        deliveryError = "البريد الإلكتروني للعميل غير مسجّل.";
         record = (
           await db
             .update(messages)

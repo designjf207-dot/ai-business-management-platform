@@ -109,6 +109,90 @@ export function normalizePhoneE164(value: string) {
   return `+${digits}`;
 }
 
+export function normalizeInstagramHandle(value?: string | null): string {
+  if (!value) return "";
+  let s = value.trim();
+  if (!s) return "";
+  // Strip common Instagram URLs (instagram.com/user, ig.me/m/user)
+  s = s
+    .replace(/^https?:\/\/(www\.)?ig\.me\/m\//i, "")
+    .replace(/^https?:\/\/(www\.)?instagram\.com\//i, "")
+    .replace(/[?#].*$/, "")
+    .replace(/\/+$/, "")
+    .replace(/^@+/, "");
+  // Keep first path segment only
+  const firstSegment = s.split("/")[0]?.trim() || "";
+  return firstSegment.replace(/[^a-zA-Z0-9._]/g, "");
+}
+
+export function instagramProfileUrl(value?: string | null): string | null {
+  const handle = normalizeInstagramHandle(value);
+  return handle ? `https://www.instagram.com/${encodeURIComponent(handle)}/` : null;
+}
+
+export function instagramDmUrl(value?: string | null): string | null {
+  const handle = normalizeInstagramHandle(value);
+  return handle ? `https://ig.me/m/${encodeURIComponent(handle)}` : null;
+}
+
+export function whatsappWebUrl(phone?: string | null, text?: string): string | null {
+  if (!phone) return null;
+  const normalized = phone
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06F0))
+    .replace(/[^\d]/g, "");
+  const clean = normalized.startsWith("00") ? normalized.slice(2) : normalized;
+  if (clean.length < 7) return null;
+  const qs = text?.trim() ? `?text=${encodeURIComponent(text.trim())}` : "";
+  return `https://wa.me/${clean}${qs}`;
+}
+
+export function gmailComposeUrl(
+  email?: string | null,
+  subject?: string,
+  body?: string,
+): string | null {
+  const to = email?.trim();
+  if (!to || !to.includes("@")) return null;
+  const params = new URLSearchParams({ view: "cm", fs: "1", to });
+  if (subject?.trim()) params.set("su", subject.trim());
+  if (body?.trim()) params.set("body", body.trim());
+  return `https://mail.google.com/mail/?${params.toString()}`;
+}
+
+export function mailtoUrl(
+  email?: string | null,
+  subject?: string,
+  body?: string,
+): string | null {
+  const to = email?.trim();
+  if (!to || !to.includes("@")) return null;
+  const params = new URLSearchParams();
+  if (subject?.trim()) params.set("subject", subject.trim());
+  if (body?.trim()) params.set("body", body.trim());
+  const qs = params.toString();
+  return `mailto:${encodeURIComponent(to)}${qs ? `?${qs}` : ""}`;
+}
+
+export function isValidEmail(value?: string | null): boolean {
+  if (!value) return false;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
+export function computeWhatsAppTokenStatus(
+  configured: boolean,
+  expiresAt?: Date | string | null,
+  tokenType?: string | null,
+): "valid" | "expiring" | "expired" | "missing" {
+  if (!configured) return "missing";
+  if (tokenType === "permanent") return "valid";
+  if (!expiresAt) return "valid";
+  const msLeft = new Date(expiresAt).getTime() - Date.now();
+  if (msLeft <= 0) return "expired";
+  if (msLeft <= 48 * 3600000) return "expiring";
+  return "valid";
+}
+
 export function initials(name: string) {
   return name
     .split(" ")

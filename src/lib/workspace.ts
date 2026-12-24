@@ -16,6 +16,8 @@ import {
 import { getAuthContext, safeUser } from "@/lib/auth";
 import { runAutomation } from "@/lib/automation";
 import { resolveWhatsAppCredentials } from "@/lib/whatsapp";
+import { isDirectEmailConfigured } from "@/lib/email";
+import { computeWhatsAppTokenStatus } from "@/lib/utils";
 import type { SafeCompany, WorkspaceData } from "@/lib/types";
 
 export const DEMO_EMAIL = "demo@mudir.ai";
@@ -98,8 +100,17 @@ export async function getWorkspaceData(): Promise<WorkspaceData | null> {
       aiProvider,
       whatsapp: waReady,
       whatsappSource: waCreds.source,
+      whatsappAppIdConfigured: Boolean(waCreds.appId),
       whatsappAppSecret: Boolean(waCreds.appSecret),
       whatsappAutoReminders: Boolean(autoRemindersWa),
+      whatsappTokenStatus: computeWhatsAppTokenStatus(
+        waReady,
+        company.whatsappTokenExpiresAt,
+        company.whatsappTokenType,
+      ),
+      whatsappTokenType: company.whatsappTokenType || "",
+      whatsappTokenExpiresAt: company.whatsappTokenExpiresAt,
+      emailDirect: isDirectEmailConfigured(),
       isDemo: auth.user.email.toLowerCase() === DEMO_EMAIL,
     },
   };

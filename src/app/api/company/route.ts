@@ -4,6 +4,11 @@ import { db } from "@/db";
 import { companies } from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
 import { safeCompany } from "@/lib/workspace";
+import {
+  exchangeLongLivedToken,
+  inspectWhatsAppConnection,
+  resolveWhatsAppCredentials,
+} from "@/lib/whatsapp";
 
 export async function PATCH(request: Request) {
   try {
@@ -44,22 +49,112 @@ export async function PATCH(request: Request) {
       ...(body.whatsappPhoneNumberId !== undefined
         ? { whatsappPhoneNumberId: String(body.whatsappPhoneNumberId).trim() }
         : {}),
+      ...(body.whatsappAppId !== undefined
+        ? { whatsappAppId: String(body.whatsappAppId).trim() }
+        : {}),
       ...(body.whatsappAutoReminders !== undefined
         ? { whatsappAutoReminders: Boolean(body.whatsappAutoReminders) }
         : {}),
     };
 
     // Only overwrite secrets if a non-empty value was explicitly provided
+    let tokenChanged = false;
     if (typeof body.whatsappAccessToken === "string" && body.whatsappAccessToken.trim()) {
       patch.whatsappAccessToken = body.whatsappAccessToken.trim();
+      tokenChanged = true;
     } else if (body.clearWhatsappAccessToken === true) {
       patch.whatsappAccessToken = "";
+      patch.whatsappTokenType = "";
+      patch.whatsappTokenExpiresAt = null;
     }
 
+    let secretChanged = false;
     if (typeof body.whatsappAppSecret === "string" && body.whatsappAppSecret.trim()) {
       patch.whatsappAppSecret = body.whatsappAppSecret.trim();
+      secretChanged = true;
     } else if (body.clearWhatsappAppSecret === true) {
       patch.whatsappAppSecret = "";
+    }
+
+    const appIdChanged = body.whatsappAppId !== undefined;
+    let tokenUpgrade: { upgraded: boolean; message: string; tokenType?: string } | null = null;
+
+    if (tokenChanged || secretChanged || appIdChanged) {
+      const merged = {
+        ...auth.company,
+        whatsappPhoneNumberId:
+          patch.whatsappPhoneNumberId ?? auth.company.whatsappPhoneNumberId,
+        whatsappAccessToken:
+          patch.whatsappAccessToken ?? auth.company.whatsappAccessToken,
+        whatsappAppId: patch.whatsappAppId ?? auth.company.whatsappAppId,
+        whatsappAppSecret:
+          patch.whatsappAppSecret ?? auth.company.whatsappAppSecret,
+      };
+      const creds = resolveWhatsAppCredentials(merged);
+      if (creds.accessToken && creds.phoneNumberId) {
+        let report = await inspectWhatsAppConnection(creds);
+        // Auto-upgrade short-lived tokens to 60-day long-lived when App ID + Secret exist!
+        if (
+          report.tokenValid &&
+          !report.tokenIsPermanent &&
+          report.tokenType !== "long_lived" &&
+          creds.appId &&
+          creds.appSecret
+        ) {
+          const exchanged = await exchangeLongLivedToken(
+            creds.accessToken,
+            creds.appId,
+            creds.appSecret,
+          );
+          if (exchanged.ok) {
+            patch.whatsappAccessToken = exchanged.accessToken;
+            const upgradedCreds = { ...creds, accessToken: exchanged.accessToken };
+            report = await inspectWhatsAppConnection(upgradedCreds);
+            if (!report.tokenExpiresAt && exchanged.expiresIn) {
+              report.tokenExpiresAt = new Date(
+                Date.now() + exchanged.expiresIn * 1000,
+              ).toISOString();
+              report.tokenType = "long_lived";
+              report.daysRemaining = Math.floor(exchanged.expiresIn / 86400);
+            }
+            tokenUpgrade = {
+              upgraded: true,
+              tokenType: "long_lived",
+              message: `تمت ترقية رمز الوصول تلقائياً إلى رمز طويل الأمد صالح لـ ${report.daysRemaining ?? 60} يوماً`,
+            };
+          } else {
+            tokenUpgrade = {
+              upgraded: false,
+              tokenType: report.tokenType,
+              message: `حُفظ الرمز لكن تعذرت الترقية التلقائية: ${exchanged.error}`,
+            };
+          }
+        } else if (report.tokenValid && report.tokenIsPermanent) {
+          tokenUpgrade = {
+            upgraded: false,
+            tokenType: "permanent",
+            message: "تم التحقق: رمز دائم (System User) لا ينتهي أبداً",
+          };
+        } else if (report.tokenValid && report.tokenType === "temporary" && !report.canAutoUpgrade) {
+          tokenUpgrade = {
+            upgraded: false,
+            tokenType: "temporary",
+            message:
+              "تم حفظ رمز مؤقت. أضف App ID وApp Secret لتحويله تلقائياً إلى 60 يوماً، أو استخدم System User Token دائم.",
+          };
+        }
+
+        patch.whatsappTokenType =
+          report.tokenType === "unknown"
+            ? report.tokenIsPermanent
+              ? "permanent"
+              : ""
+            : report.tokenType;
+        patch.whatsappTokenExpiresAt = report.tokenExpiresAt
+          ? new Date(report.tokenExpiresAt)
+          : null;
+        patch.whatsappTokenLastCheckedAt = new Date();
+      }
     }
 
     const [record] = await db
@@ -68,7 +163,7 @@ export async function PATCH(request: Request) {
       .where(eq(companies.id, auth.user.companyId))
       .returning();
 
-    return NextResponse.json({ record: safeCompany(record) });
+    return NextResponse.json({ record: safeCompany(record), tokenUpgrade });
   } catch {
     return NextResponse.json({ error: "تعذر حفظ الإعدادات" }, { status: 500 });
   }

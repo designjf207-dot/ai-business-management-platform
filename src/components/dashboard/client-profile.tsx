@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   ArrowRight,
   CalendarDays,
+  Camera,
   CheckCheck,
   Mail,
   MessageCircle,
@@ -18,7 +19,17 @@ import {
 import { useWorkspace, type AnyRecord } from "./workspace-context";
 import { Avatar, Badge, Button, EmptyState, StatusBadge } from "@/components/ui";
 import { ChannelIcon } from "./shared";
-import { formatDate, formatMoney, isInternationalPhone, relativeTime } from "@/lib/utils";
+import {
+  formatDate,
+  formatMoney,
+  gmailComposeUrl,
+  instagramDmUrl,
+  instagramProfileUrl,
+  isInternationalPhone,
+  mailtoUrl,
+  relativeTime,
+  whatsappWebUrl,
+} from "@/lib/utils";
 
 type Tab = "conversations" | "orders" | "invoices" | "appointments" | "notes";
 
@@ -56,6 +67,11 @@ export function ClientProfile({ clientId }: { clientId: string }) {
     .filter((i) => !["paid", "draft", "cancelled"].includes(i.status))
     .reduce((s, i) => s + Math.max(0, Number(i.total) - Number(i.paidAmount)), 0);
   const phoneOk = !client.phone || isInternationalPhone(client.phone);
+  const waUrl = whatsappWebUrl(client.phone);
+  const igDmUrl = instagramDmUrl(client.instagramHandle);
+  const igProfUrl = instagramProfileUrl(client.instagramHandle);
+  const mailUrl = mailtoUrl(client.email, `متابعة من ${data.company.name}`);
+  const gmailUrl = gmailComposeUrl(client.email, `متابعة من ${data.company.name}`);
   const convIds = new Set(conversations.map((c) => c.id));
   const clientMessages = data.messages.filter((m) => convIds.has(m.conversationId));
 
@@ -90,12 +106,44 @@ export function ClientProfile({ clientId }: { clientId: string }) {
                 {client.segment === "vip" && <Badge tone="amber">VIP</Badge>}
               </div>
               <p className="mt-1 text-sm text-[#6b776f]">{client.name}</p>
-              <div className="mt-3 flex flex-wrap items-center gap-4 text-xs text-[#69766d]">
-                {client.email && (
-                  <span className="flex items-center gap-1.5 ltr">
+              <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-[#69766d]">
+                {client.email ? (
+                  <a
+                    href={gmailUrl || mailUrl || "#"}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#f3f6f1] px-2.5 py-1 text-[#3f5347] hover:bg-[#e5eee3] ltr"
+                  >
                     <Mail size={13} />
                     {client.email}
-                  </span>
+                  </a>
+                ) : (
+                  <button
+                    onClick={() => openForm("clients", client as unknown as AnyRecord)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#c7d3c6] px-2.5 py-1 text-[11px] text-[#7a877d] hover:border-emerald hover:text-emerald"
+                  >
+                    <Mail size={12} />
+                    + إضافة بريد العميل
+                  </button>
+                )}
+                {client.instagramHandle ? (
+                  <a
+                    href={igDmUrl || igProfUrl || "#"}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#fdf0f5] px-2.5 py-1 font-medium text-[#9c3262] hover:bg-[#f9dfea] ltr"
+                  >
+                    <Camera size={13} />
+                    @{client.instagramHandle}
+                  </a>
+                ) : (
+                  <button
+                    onClick={() => openForm("clients", client as unknown as AnyRecord)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-dashed border-[#e4c6d3] px-2.5 py-1 text-[11px] text-[#9b6079] hover:border-[#9c3262]"
+                  >
+                    <Camera size={12} />
+                    + إضافة إنستغرام
+                  </button>
                 )}
                 {client.phone && (
                   <span
@@ -104,7 +152,9 @@ export function ClientProfile({ clientId }: { clientId: string }) {
                     }`}
                   >
                     <Phone size={13} />
-                    {client.phone}
+                    <a href={`tel:${client.phone}`} className="hover:underline">
+                      {client.phone}
+                    </a>
                     {!phoneOk && (
                       <span className="inline-flex items-center gap-1 rounded-full bg-[#fff0ed] px-2 py-0.5 text-[10px]" dir="rtl">
                         <AlertTriangle size={11} />
@@ -116,6 +166,39 @@ export function ClientProfile({ clientId }: { clientId: string }) {
                 <span className="text-[#929c94]">
                   آخر تواصل {relativeTime(client.lastContactAt)}
                 </span>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {waUrl && (
+                  <a
+                    href={waUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#e7f6ec] px-3 py-1.5 text-[11px] font-bold text-[#1b6d47] hover:bg-[#d3eedc]"
+                  >
+                    <MessageCircle size={13} />
+                    مراسلة عبر WhatsApp Web
+                  </a>
+                )}
+                {igDmUrl && (
+                  <a
+                    href={igDmUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#fdf0f5] px-3 py-1.5 text-[11px] font-bold text-[#9c3262] hover:bg-[#f8dae6]"
+                  >
+                    <Camera size={13} />
+                    فتح رسائل إنستغرام
+                  </a>
+                )}
+                {mailUrl && (
+                  <a
+                    href={mailUrl}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#edf3fb] px-3 py-1.5 text-[11px] font-bold text-[#2b5485] hover:bg-[#dbe7f6]"
+                  >
+                    <Mail size={13} />
+                    إرسال بريد (Mail)
+                  </a>
+                )}
               </div>
             </div>
           </div>

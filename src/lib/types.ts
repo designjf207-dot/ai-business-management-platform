@@ -57,8 +57,13 @@ export type WorkspaceData = {
     aiProvider: "gemini" | "openrouter" | "openai" | "local";
     whatsapp: boolean;
     whatsappSource: "company" | "env" | "none";
+    whatsappAppIdConfigured: boolean;
     whatsappAppSecret: boolean;
     whatsappAutoReminders: boolean;
+    whatsappTokenStatus: "valid" | "expiring" | "expired" | "missing";
+    whatsappTokenType: string;
+    whatsappTokenExpiresAt: Date | string | null;
+    emailDirect: boolean;
     isDemo: boolean;
   };
 };

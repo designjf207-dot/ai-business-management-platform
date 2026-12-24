@@ -7,6 +7,7 @@ export const WHATSAPP_GRAPH_VERSION =
 export type WhatsAppCredentials = {
   phoneNumberId: string;
   accessToken: string;
+  appId?: string;
   appSecret?: string;
   source: "company" | "env" | "none";
 };
@@ -15,7 +16,11 @@ export function resolveWhatsAppCredentials(
   company?: Partial<
     Pick<
       Company,
-      "id" | "whatsappPhoneNumberId" | "whatsappAccessToken" | "whatsappAppSecret"
+      | "id"
+      | "whatsappPhoneNumberId"
+      | "whatsappAccessToken"
+      | "whatsappAppId"
+      | "whatsappAppSecret"
     >
   > | null,
 ): WhatsAppCredentials {
@@ -24,26 +29,30 @@ export function resolveWhatsAppCredentials(
 
   const companyPhoneId = company?.whatsappPhoneNumberId?.trim() || "";
   const companyToken = company?.whatsappAccessToken?.trim() || "";
+  const companyAppId = company?.whatsappAppId?.trim() || "";
   const companySecret = company?.whatsappAppSecret?.trim() || "";
 
   const envPhoneId = isEnvOwner ? process.env.WHATSAPP_PHONE_NUMBER_ID?.trim() || "" : "";
   const envToken = isEnvOwner ? process.env.WHATSAPP_ACCESS_TOKEN?.trim() || "" : "";
+  const envAppId = isEnvOwner ? process.env.WHATSAPP_APP_ID?.trim() || "" : "";
   const envSecret = isEnvOwner ? process.env.WHATSAPP_APP_SECRET?.trim() || "" : "";
 
   const phoneNumberId = companyPhoneId || envPhoneId;
   const accessToken = companyToken || envToken;
+  const appId = companyAppId || envAppId || undefined;
   const appSecret = companySecret || envSecret || undefined;
 
   if (phoneNumberId && accessToken) {
     return {
       phoneNumberId,
       accessToken,
+      appId,
       appSecret,
       source: companyPhoneId || companyToken ? "company" : "env",
     };
   }
 
-  return { phoneNumberId: "", accessToken: "", source: "none" };
+  return { phoneNumberId: "", accessToken: "", appId, appSecret, source: "none" };
 }
 
 export function isWhatsAppConfigured(
@@ -287,20 +296,78 @@ export async function sendWhatsAppTemplate(
   }
 }
 
+export type WhatsAppTokenType = "permanent" | "long_lived" | "temporary" | "unknown";
+
 export type WhatsAppConnectionReport = {
   configured: boolean;
   source: "company" | "env" | "none";
   phoneNumberId: string;
+  appIdConfigured: boolean;
   appSecretConfigured: boolean;
+  canAutoUpgrade: boolean;
   tokenValid: boolean;
+  tokenType: WhatsAppTokenType;
   tokenExpiresAt: string | null;
   tokenIsPermanent: boolean;
   hoursRemaining: number | null;
+  daysRemaining: number | null;
   displayPhoneNumber: string | null;
   verifiedName: string | null;
   qualityRating: string | null;
   error: string | null;
 };
+
+export async function exchangeLongLivedToken(
+  shortToken: string,
+  appId: string,
+  appSecret: string,
+): Promise<
+  | { ok: true; accessToken: string; expiresIn: number | null }
+  | { ok: false; error: string }
+> {
+  const token = shortToken.trim();
+  const id = appId.trim();
+  const secret = appSecret.trim();
+  if (!token || !id || !secret) {
+    return { ok: false, error: "مطلوب Access Token وApp ID وApp Secret للترقية." };
+  }
+  try {
+    const params = new URLSearchParams({
+      grant_type: "fb_exchange_token",
+      client_id: id,
+      client_secret: secret,
+      fb_exchange_token: token,
+    });
+    const res = await fetch(
+      `https://graph.facebook.com/${WHATSAPP_GRAPH_VERSION}/oauth/access_token?${params.toString()}`,
+      { cache: "no-store", signal: AbortSignal.timeout(12000) },
+    );
+    const json = (await res.json().catch(() => ({}))) as {
+      access_token?: string;
+      expires_in?: number;
+      error?: { message?: string; code?: number };
+    };
+    if (!res.ok || !json.access_token) {
+      return {
+        ok: false,
+        error: translateMetaError(
+          json.error?.message || `Meta oauth HTTP ${res.status}`,
+          json.error?.code,
+        ),
+      };
+    }
+    return {
+      ok: true,
+      accessToken: json.access_token,
+      expiresIn: typeof json.expires_in === "number" ? json.expires_in : null,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "خطأ شبكة أثناء ترقية الرمز",
+    };
+  }
+}
 
 export async function inspectWhatsAppConnection(
   creds: WhatsAppCredentials,
@@ -311,11 +378,15 @@ export async function inspectWhatsAppConnection(
     phoneNumberId: creds.phoneNumberId
       ? `••••${creds.phoneNumberId.slice(-4)}`
       : "",
+    appIdConfigured: Boolean(creds.appId),
     appSecretConfigured: Boolean(creds.appSecret),
+    canAutoUpgrade: Boolean(creds.appId && creds.appSecret),
     tokenValid: false,
+    tokenType: "unknown",
     tokenExpiresAt: null,
     tokenIsPermanent: false,
     hoursRemaining: null,
+    daysRemaining: null,
     displayPhoneNumber: null,
     verifiedName: null,
     qualityRating: null,
@@ -323,6 +394,11 @@ export async function inspectWhatsAppConnection(
   };
 
   if (!base.configured) return base;
+
+  const debugAuthUrl =
+    creds.appId && creds.appSecret
+      ? `https://graph.facebook.com/${WHATSAPP_GRAPH_VERSION}/debug_token?input_token=${encodeURIComponent(creds.accessToken)}&access_token=${encodeURIComponent(`${creds.appId}|${creds.appSecret}`)}`
+      : `https://graph.facebook.com/${WHATSAPP_GRAPH_VERSION}/debug_token?input_token=${encodeURIComponent(creds.accessToken)}`;
 
   try {
     const [phoneRes, debugRes] = await Promise.all([
@@ -334,14 +410,14 @@ export async function inspectWhatsAppConnection(
           signal: AbortSignal.timeout(10000),
         },
       ),
-      fetch(
-        `https://graph.facebook.com/${WHATSAPP_GRAPH_VERSION}/debug_token?input_token=${encodeURIComponent(creds.accessToken)}`,
-        {
-          headers: { Authorization: `Bearer ${creds.accessToken}` },
-          cache: "no-store",
-          signal: AbortSignal.timeout(10000),
-        },
-      ).catch(() => null),
+      fetch(debugAuthUrl, {
+        headers:
+          creds.appId && creds.appSecret
+            ? undefined
+            : { Authorization: `Bearer ${creds.accessToken}` },
+        cache: "no-store",
+        signal: AbortSignal.timeout(10000),
+      }).catch(() => null),
     ]);
 
     const phoneJson = (await phoneRes.json().catch(() => ({}))) as {
@@ -365,22 +441,28 @@ export async function inspectWhatsAppConnection(
 
     if (debugRes && debugRes.ok) {
       const debugJson = (await debugRes.json().catch(() => ({}))) as {
-        data?: { is_valid?: boolean; expires_at?: number };
+        data?: { is_valid?: boolean; expires_at?: number; type?: string };
       };
       if (debugJson.data) {
         base.tokenValid = Boolean(debugJson.data.is_valid);
         const exp = debugJson.data.expires_at ?? 0;
-        if (exp === 0) {
+        const metaType = (debugJson.data.type || "").toUpperCase();
+        if (exp === 0 || metaType === "SYSTEM_USER") {
           base.tokenIsPermanent = true;
+          base.tokenType = "permanent";
           base.tokenExpiresAt = null;
           base.hoursRemaining = null;
+          base.daysRemaining = null;
         } else {
           base.tokenIsPermanent = false;
           base.tokenExpiresAt = new Date(exp * 1000).toISOString();
-          base.hoursRemaining = Math.max(
+          const hours = Math.max(
             0,
             Math.round(((exp * 1000 - Date.now()) / 3600000) * 10) / 10,
           );
+          base.hoursRemaining = hours;
+          base.daysRemaining = Math.floor(hours / 24);
+          base.tokenType = hours > 72 ? "long_lived" : "temporary";
         }
       }
     }

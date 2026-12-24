@@ -5,14 +5,17 @@ import {
   AlertTriangle,
   Bot,
   Building2,
+  Camera,
   Check,
   CheckCircle2,
   ChevronDown,
   Copy,
   Database,
   Download,
+  ExternalLink,
   KeyRound,
   Link2,
+  Mail,
   MessageCircle,
   RefreshCw,
   Save,
@@ -21,6 +24,7 @@ import {
   Sparkles,
   UsersRound,
   Webhook,
+  Zap,
 } from "lucide-react";
 import { useWorkspace } from "./workspace-context";
 import { Avatar, Badge, Button, Toggle } from "@/components/ui";
@@ -45,11 +49,15 @@ type HealthReport = {
     configured: boolean;
     source: "company" | "env" | "none";
     phoneNumberId: string;
+    appIdConfigured?: boolean;
     appSecretConfigured: boolean;
+    canAutoUpgrade?: boolean;
     tokenValid: boolean;
+    tokenType?: "permanent" | "long_lived" | "temporary" | "unknown";
     tokenExpiresAt: string | null;
     tokenIsPermanent: boolean;
     hoursRemaining: number | null;
+    daysRemaining?: number | null;
     displayPhoneNumber: string | null;
     verifiedName: string | null;
     qualityRating: string | null;
@@ -57,6 +65,8 @@ type HealthReport = {
   };
   webhookUrl: string;
   verifyTokenConfigured: boolean;
+  emailDirectConfigured?: boolean;
+  inboxWebhookConfigured?: boolean;
   recentWebhooks?: WebhookEventLog[];
   aiProvider: "gemini" | "openrouter" | "openai" | "local";
   aiModel: string;
@@ -69,8 +79,11 @@ export function Settings() {
   const [autoReplies, setAutoReplies] = useState(data.company.autoReplies);
   const [waAutoReminders, setWaAutoReminders] = useState(Boolean(data.company.whatsappAutoReminders));
   const [waPhoneId, setWaPhoneId] = useState(data.company.whatsappPhoneNumberId || "");
+  const [waAppId, setWaAppId] = useState(data.company.whatsappAppId || "");
   const [waToken, setWaToken] = useState("");
   const [waSecret, setWaSecret] = useState("");
+  const [upgradingToken, setUpgradingToken] = useState(false);
+  const [upgradeResult, setUpgradeResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [saving, setSaving] = useState(false);
   const [integrationOpen, setIntegrationOpen] = useState(false);
   const [health, setHealth] = useState<HealthReport | null>(null);
@@ -114,6 +127,7 @@ export function Settings() {
       autoReminders,
       autoReplies,
       whatsappPhoneNumberId: waPhoneId,
+      whatsappAppId: waAppId,
       whatsappAutoReminders: waAutoReminders,
       ...(waToken.trim() ? { whatsappAccessToken: waToken.trim() } : {}),
       ...(waSecret.trim() ? { whatsappAppSecret: waSecret.trim() } : {}),
@@ -135,17 +149,72 @@ export function Settings() {
             (waPhoneId && (waToken.trim() || result.record.whatsappAccessTokenConfigured)) ||
               current.integrations.whatsappSource === "env",
           ),
+          whatsappAppIdConfigured: Boolean(waAppId.trim() || current.integrations.whatsappAppIdConfigured),
+          whatsappAppSecret: Boolean(waSecret.trim() || result.record.whatsappAppSecretConfigured),
           whatsappAutoReminders: waAutoReminders,
         },
       }));
       setWaToken("");
       setWaSecret("");
-      notify("تم حفظ إعدادات الشركة والربط بنجاح");
+      if (result.tokenUpgrade?.message) {
+        setUpgradeResult({
+          ok: result.tokenUpgrade.upgraded || result.tokenUpgrade.tokenType === "permanent",
+          text: result.tokenUpgrade.message,
+        });
+        notify(result.tokenUpgrade.message, result.tokenUpgrade.upgraded || result.tokenUpgrade.tokenType === "permanent" ? "success" : "error");
+      } else {
+        notify("تم حفظ إعدادات الشركة والربط بنجاح");
+      }
       await loadHealth();
     } catch (error) {
       notify(error instanceof Error ? error.message : "تعذر الحفظ", "error");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function upgradeTokenNow() {
+    setUpgradingToken(true);
+    setUpgradeResult(null);
+    try {
+      const res = await fetch("/api/whatsapp/token-upgrade", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...(waToken.trim() ? { accessToken: waToken.trim() } : {}),
+          ...(waAppId.trim() ? { appId: waAppId.trim() } : {}),
+          ...(waSecret.trim() ? { appSecret: waSecret.trim() } : {}),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.ok) {
+        const msg = json.error || "تعذرت ترقية الرمز";
+        setUpgradeResult({ ok: false, text: msg });
+        notify(msg, "error");
+        return;
+      }
+      setData((curr) => ({
+        ...curr,
+        company: json.record,
+        integrations: {
+          ...curr.integrations,
+          whatsappTokenStatus: "valid",
+          whatsappTokenType: json.tokenType,
+          whatsappTokenExpiresAt: json.expiresAt,
+        },
+      }));
+      setWaToken("");
+      setWaSecret("");
+      setUpgradeResult({ ok: true, text: json.message });
+      notify(json.message);
+      await loadHealth();
+    } catch (err) {
+      setUpgradeResult({
+        ok: false,
+        text: err instanceof Error ? err.message : "خطأ شبكة",
+      });
+    } finally {
+      setUpgradingToken(false);
     }
   }
 
@@ -263,7 +332,12 @@ export function Settings() {
                 {health.whatsapp.tokenIsPermanent ? (
                   <span className="inline-flex items-center gap-1 font-semibold text-emerald">
                     <CheckCircle2 size={11} />
-                    رمز دائم (لا ينتهي)
+                    رمز دائم (System User — لا ينتهي أبداً)
+                  </span>
+                ) : health.whatsapp.tokenType === "long_lived" && health.whatsapp.daysRemaining !== null ? (
+                  <span className="inline-flex items-center gap-1 font-semibold text-emerald">
+                    <CheckCircle2 size={11} />
+                    رمز طويل الأمد — متبقٍ {health.whatsapp.daysRemaining} يوماً
                   </span>
                 ) : health.whatsapp.hoursRemaining !== null ? (
                   <span
@@ -550,7 +624,18 @@ export function Settings() {
               </div>
               <div>
                 <label className="label">
-                  App Secret (اختياري للأمان){" "}
+                  App ID (لترقية الرمز تلقائياً إلى 60 يوماً)
+                </label>
+                <input
+                  className="input ltr"
+                  value={waAppId}
+                  onChange={(e) => setWaAppId(e.target.value)}
+                  placeholder="مثال: 1174217051809527"
+                />
+              </div>
+              <div>
+                <label className="label">
+                  App Secret (للترقية التلقائية + أمان Webhook){" "}
                   {data.company.whatsappAppSecretConfigured && (
                     <span className="text-[10px] text-emerald">(محفوظ ✓)</span>
                   )}
@@ -563,9 +648,9 @@ export function Settings() {
                   placeholder={data.company.whatsappAppSecretConfigured ? "اتركه فارغاً للإبقاء على الحالي" : "App Secret من Meta"}
                 />
               </div>
-              <div className="sm:col-span-2">
+              <div>
                 <label className="label">
-                  Access Token (يُفضّل Permanent System User Token){" "}
+                  Access Token{" "}
                   {data.company.whatsappAccessTokenConfigured && (
                     <span className="text-[10px] text-emerald">(محفوظ ✓)</span>
                   )}
@@ -577,8 +662,93 @@ export function Settings() {
                   onChange={(e) => setWaToken(e.target.value)}
                   placeholder={data.company.whatsappAccessTokenConfigured ? "اتركه فارغاً للإبقاء على الرمز الحالي" : "EAA..."}
                 />
-                <p className="mt-1 text-[10px] text-[#8a948c]">
-                  لا يُعاد إرسال الرموز السرية إلى المتصفح أبداً بعد حفظها.
+              </div>
+            </div>
+
+            {/* Smart Token Permanence & Auto-Upgrade Assistant */}
+            <div className="mt-4 rounded-2xl border border-[#d6e4cc] bg-[#f4f8ee] p-4 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="flex items-center gap-1.5 font-bold text-[#2f4d1c]">
+                  <Zap size={14} />
+                  إنهاء مشكلة انتهاء رمز الوصول كل ساعة
+                </p>
+                <Button
+                  type="button"
+                  size="sm"
+                  loading={upgradingToken}
+                  onClick={upgradeTokenNow}
+                >
+                  <Zap size={13} />
+                  ترقية الرمز الآن إلى 60 يوماً
+                </Button>
+              </div>
+              <p className="mt-1.5 text-[11px] leading-6 text-[#4d623e]">
+                عند حفظ <b>App ID</b> + <b>App Secret</b> من لوحة Meta (إعدادات التطبيق ← أساسي)، يقوم التطبيق <b>تلقائياً</b> بتحويل أي رمز مؤقت تلصقه إلى رمز طويل الأمد صالح لـ <b>60 يوماً</b> مع تنبيهك قبل انتهائه بـ 48 ساعة عبر الفحص اليومي التلقائي.
+              </p>
+              {upgradeResult && (
+                <p
+                  className={`mt-2 rounded-xl px-3 py-2 text-[11px] font-semibold ${
+                    upgradeResult.ok
+                      ? "bg-[#e3f5e8] text-[#1c6641]"
+                      : "bg-[#fff0ec] text-[#9e3f2e]"
+                  }`}
+                >
+                  {upgradeResult.text}
+                </p>
+              )}
+              <div className="mt-3 rounded-xl border border-[#dce6d5] bg-white p-3 text-[11px] leading-6 text-[#4f5d54]">
+                <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-bold text-ink">أو الحل الأفضل (رمز دائم لا ينتهي أبداً — Never):</span>
+                  <a
+                    href="https://business.facebook.com/settings/system-users"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-forest px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#193b30]"
+                  >
+                    فتح System Users في Meta
+                    <ExternalLink size={11} />
+                  </a>
+                </div>
+                <ol className="mr-4 list-decimal space-y-0.5 text-[10.5px]">
+                  <li>أنشئ مستخدم نظام جديد (<b>Add</b> ← Role: <b>Admin</b>).</li>
+                  <li>اضغط <b>Assign Assets</b> وأضف تطبيقك <b>مديرك الذكي</b> وحساب <b>WhatsApp</b> بصلاحية كاملة.</li>
+                  <li>اضغط <b>Generate New Token</b> ← اختر الصلاحية <b>Never</b> ← فعّل <code>whatsapp_business_messaging</code> و<code>whatsapp_business_management</code>.</li>
+                  <li>الصق الرمز في خانة <b>Access Token</b> أعلاه واضغط <b>حفظ الإعدادات</b> — ولن تحتاج تجديده مرة أخرى!</li>
+                </ol>
+              </div>
+              <p className="mt-2 text-[10px] text-[#6d7c64]">
+                لا يُعاد إرسال الرموز السرية إلى المتصفح أبداً بعد حفظها.
+              </p>
+            </div>
+
+            {/* Email & Instagram Channel Readiness */}
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-line bg-[#fafcf9] p-3 text-[11px]">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 font-bold text-[#2b5485]">
+                    <Mail size={14} />
+                    البريد الإلكتروني
+                  </span>
+                  <Badge tone="green">
+                    {health?.emailDirectConfigured ? "إرسال مباشر نشط" : "Gmail / Mailto جاهز"}
+                  </Badge>
+                </div>
+                <p className="mt-1.5 leading-5 text-[#66736a]">
+                  {health?.emailDirectConfigured
+                    ? "يُرسل البريد مباشرة من داخل صندوق الوارد مع إمكانية فتح Gmail."
+                    : "جاهز فوراً بدون إعداد: زر «حفظ وفتح Gmail» وتطبيق البريد يملآن الرسالة والموضوع تلقائياً. وللإرسال المباشر من الخادم أضف RESEND_API_KEY."}
+                </p>
+              </div>
+              <div className="rounded-xl border border-line bg-[#fafcf9] p-3 text-[11px]">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 font-bold text-[#9c3262]">
+                    <Camera size={14} />
+                    إنستغرام DM
+                  </span>
+                  <Badge tone="green">جاهز بنقرة واحدة</Badge>
+                </div>
+                <p className="mt-1.5 leading-5 text-[#66736a]">
+                  أضف <code>@username</code> في ملف العميل، وسيقوم زر «نسخ وفتح Instagram DM» بنسخ رسالتك وحفظها وفتح محادثة <code>ig.me/m</code> مباشرة!
                 </p>
               </div>
             </div>

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "motion/react";
 import { Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 import {
+  AlertTriangle,
   ArrowLeft,
   BarChart3,
   Bell,
@@ -62,6 +63,8 @@ export function DashboardApp({ section, children }: { section: Section; children
   const [createOpen, setCreateOpen] = useState(false);
   const [logoutLoading, setLogoutLoading] = useState(false);
   const [demoBannerDismissed, setDemoBannerDismissed] = useState(false);
+  const [tokenBannerDismissed, setTokenBannerDismissed] = useState(false);
+  const tokenStatus = data.integrations.whatsappTokenStatus;
 
   const unread = data.conversations.reduce((sum, item) => sum + item.unreadCount, 0);
   const urgent = data.tasks.filter((item) => item.status !== "done" && ["urgent", "high"].includes(item.priority)).length;
@@ -374,6 +377,41 @@ export function DashboardApp({ section, children }: { section: Section; children
           </div>
         )}
 
+        {(tokenStatus === "expired" || tokenStatus === "expiring") && !tokenBannerDismissed && (
+          <div
+            className={`no-print flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-xs sm:px-6 lg:px-8 ${
+              tokenStatus === "expired"
+                ? "border-[#f1cec5] bg-[#fff4f1] text-[#9b3d2d]"
+                : "border-[#eedcb4] bg-[#fffaf0] text-[#8a6115]"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <AlertTriangle size={14} className="shrink-0" />
+              <span>
+                {tokenStatus === "expired"
+                  ? "انتهت صلاحية رمز وصول واتساب — الرسائل الصادرة متوقفة مؤقتاً. فعّل رمزاً دائماً أو الترقية التلقائية إلى 60 يوماً."
+                  : "رمز وصول واتساب سينتهي خلال أقل من 48 ساعة — جدّده الآن أو فعّل رمز System User دائم حتى لا تتوقف الرسائل."}
+              </span>
+            </span>
+            <div className="flex items-center gap-2">
+              <Link
+                href="/dashboard/settings"
+                className="inline-flex items-center gap-1 rounded-lg bg-[#9b3d2d] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#7d2f22]"
+              >
+                إصلاح الرمز الآن
+                <ArrowLeft size={12} />
+              </Link>
+              <button
+                onClick={() => setTokenBannerDismissed(true)}
+                className="rounded p-1 opacity-60 hover:opacity-100"
+                aria-label="إخفاء التنبيه"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          </div>
+        )}
+
         <main className="mx-auto max-w-[1580px] p-4 sm:p-6 lg:p-7">
           <AnimatePresence mode="wait">
             <motion.div
@@ -425,7 +463,11 @@ function GlobalSearch({ open, onClose }: { open: boolean; onClose: () => void })
     const q = query.toLowerCase();
     return [
       ...data.clients
-        .filter((item) => `${item.name} ${item.companyName} ${item.phone}`.toLowerCase().includes(q))
+        .filter((item) =>
+          `${item.name} ${item.companyName} ${item.phone} ${item.email} ${item.instagramHandle || ""}`
+            .toLowerCase()
+            .includes(q),
+        )
         .map((item) => ({
           id: item.id,
           title: item.companyName,

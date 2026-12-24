@@ -8,7 +8,9 @@ import {
   AlertTriangle,
   ArrowRight,
   Bot,
+  Camera,
   CheckCheck,
+  Copy,
   ExternalLink,
   FileDown,
   FileText,
@@ -28,7 +30,15 @@ import { useWorkspace, type AnyRecord } from "./workspace-context";
 import { Avatar, Badge, Button, EmptyState, Skeleton, StatusBadge } from "@/components/ui";
 import { ChannelIcon, SectionHeader } from "./shared";
 import { RecordActions } from "./record-actions";
-import { formatMoney, isInternationalPhone, relativeTime } from "@/lib/utils";
+import {
+  formatMoney,
+  gmailComposeUrl,
+  instagramDmUrl,
+  isInternationalPhone,
+  mailtoUrl,
+  relativeTime,
+  whatsappWebUrl,
+} from "@/lib/utils";
 import type { Conversation, Message } from "@/lib/types";
 
 type ThreadMessage = Message & { channel?: string };
@@ -190,6 +200,73 @@ export function Inbox() {
         .reduce((s, i) => s + Math.max(0, Number(i.total) - Number(i.paidAmount)), 0)
     : 0;
   const phoneValid = !client?.phone || isInternationalPhone(client.phone);
+  const waWebUrl = whatsappWebUrl(client?.phone, draft.trim() || undefined);
+  const igDmUrl = instagramDmUrl(client?.instagramHandle);
+  const clientMailtoUrl = mailtoUrl(client?.email, selected?.subject, draft.trim() || undefined);
+  const clientGmailUrl = gmailComposeUrl(client?.email, selected?.subject, draft.trim() || undefined);
+  const tokenExpired = data.integrations.whatsappTokenStatus === "expired";
+
+  async function copyContact(text: string, label: string) {
+    await navigator.clipboard.writeText(text).catch(() => undefined);
+    notify(`تم نسخ ${label}`);
+  }
+
+  async function sendWithHandoff(target: "gmail" | "mailto" | "instagram" | "wa_web") {
+    if (!selected) return;
+    const text = draft.trim();
+    const url =
+      target === "gmail"
+        ? gmailComposeUrl(client?.email, selected.subject, text || undefined)
+        : target === "mailto"
+          ? mailtoUrl(client?.email, selected.subject, text || undefined)
+          : target === "instagram"
+            ? instagramDmUrl(client?.instagramHandle)
+            : whatsappWebUrl(client?.phone, text || undefined);
+    if (!url) {
+      if (target === "instagram") notify("أضف حساب إنستغرام للعميل أولاً", "error");
+      else if (target === "wa_web") notify("أضف رقم هاتف العميل أولاً", "error");
+      else notify("أضف البريد الإلكتروني للعميل أولاً", "error");
+      if (client) openForm("clients", client as unknown as AnyRecord);
+      return;
+    }
+
+    if (target === "instagram" && text) {
+      await navigator.clipboard.writeText(text).catch(() => undefined);
+    }
+
+    // Open target app synchronously before await to avoid popup blockers
+    window.open(url, target === "mailto" ? "_self" : "_blank", "noopener,noreferrer");
+
+    if (!text) {
+      if (target === "instagram") notify("تم فتح محادثة إنستغرام للعميل");
+      return;
+    }
+
+    // Log the outbound message smoothly in the conversation history
+    setSending(true);
+    try {
+      const response = await fetch(`/api/conversations/${selected.id}/messages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ body: text, isAi: Boolean(draftEngine), handoff: true }),
+      });
+      const result = await response.json();
+      if (response.ok && result.record) {
+        setThread((curr) => [...curr, { ...result.record, channel: selected.channel }]);
+        setDraft("");
+        setDraftEngine("");
+      }
+      notify(
+        target === "instagram"
+          ? "تم نسخ الرسالة وفتح Instagram DM وحفظها في السجل — اضغط Ctrl+V للإرسال ✅"
+          : target === "wa_web"
+            ? "تم فتح WhatsApp Web بالرسالة جاهزة وحفظها في السجل ✅"
+            : "تم فتح مسودة البريد بالرسالة جاهزة وحفظها في السجل ✅",
+      );
+    } finally {
+      setSending(false);
+    }
+  }
 
   // Sync messages when selection changes
   useEffect(() => {
@@ -665,6 +742,28 @@ export function Inbox() {
                   </button>
                 </div>
               )}
+              {selected.channel === "whatsapp" && tokenExpired && (
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#f1d3ca] bg-[#fff7f3] px-4 py-2 text-xs text-[#9b3d2d]">
+                  <span className="flex items-center gap-2">
+                    <AlertTriangle size={14} />
+                    رمز واتساب منتهي الصلاحية — يمكنك الإرسال فوراً عبر <b>WhatsApp Web</b> أو تجديد الرمز.
+                  </span>
+                  <div className="flex items-center gap-3">
+                    {waWebUrl && (
+                      <button
+                        type="button"
+                        onClick={() => sendWithHandoff("wa_web")}
+                        className="font-bold text-emerald underline"
+                      >
+                        فتح WhatsApp Web
+                      </button>
+                    )}
+                    <Link href="/dashboard/settings" className="font-bold underline hover:text-ink">
+                      تجديد الرمز
+                    </Link>
+                  </div>
+                </div>
+              )}
 
               <div className="thin-scrollbar max-h-[460px] flex-1 space-y-4 overflow-y-auto bg-[#f8faf7] p-4 sm:p-5">
                 {loading && !thread.length ? (
@@ -807,32 +906,108 @@ export function Inbox() {
 
               <footer className="relative border-t border-line bg-white p-3 sm:p-4">
                 {uniqueChannelConvs.length > 0 && (
-                  <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[10px]">
-                    <span className="text-[#8a948c]">الإرسال عبر:</span>
-                    {uniqueChannelConvs.map((conv) => {
-                      const active = selected?.id === conv.id;
-                      return (
-                        <button
-                          key={conv.id}
-                          type="button"
-                          onClick={() => setTargetConvOverride(conv.id)}
-                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-semibold transition ${
-                            active
-                              ? conv.channel === "whatsapp"
-                                ? "border-emerald bg-[#e8f5ed] text-emerald"
-                                : "border-forest bg-forest text-white"
-                              : "border-line bg-[#f7f9f5] text-[#6d7a71] hover:border-[#b7c6ba]"
-                          }`}
-                        >
-                          <ChannelIcon channel={conv.channel} size={11} />
-                          {channelLabels[conv.channel] || conv.channel}
-                        </button>
-                      );
-                    })}
-                    {selected?.channel !== "whatsapp" && (
-                      <span className="text-[10px] text-[#a06824]">
-                        (يُحفظ داخلياً فقط — اختر «واتساب» للإرسال المباشر)
-                      </span>
+                  <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px]">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[#8a948c]">الإرسال عبر:</span>
+                      {uniqueChannelConvs.map((conv) => {
+                        const active = selected?.id === conv.id;
+                        return (
+                          <button
+                            key={conv.id}
+                            type="button"
+                            onClick={() => setTargetConvOverride(conv.id)}
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-semibold transition ${
+                              active
+                                ? conv.channel === "whatsapp"
+                                  ? "border-emerald bg-[#e8f5ed] text-emerald"
+                                  : conv.channel === "instagram"
+                                    ? "border-[#b53d73] bg-[#fdf0f5] text-[#9c3262]"
+                                    : conv.channel === "email"
+                                      ? "border-[#3a689d] bg-[#edf3fb] text-[#2b5485]"
+                                      : "border-forest bg-forest text-white"
+                                : "border-line bg-[#f7f9f5] text-[#6d7a71] hover:border-[#b7c6ba]"
+                            }`}
+                          >
+                            <ChannelIcon channel={conv.channel} size={11} />
+                            {channelLabels[conv.channel] || conv.channel}
+                          </button>
+                        );
+                      })}
+                      {client &&
+                        (["whatsapp", "email", "instagram"] as const)
+                          .filter((ch) => !uniqueChannelConvs.some((c) => c.channel === ch))
+                          .map((ch) => (
+                            <button
+                              key={`new-${ch}`}
+                              type="button"
+                              onClick={() =>
+                                openForm("conversations", undefined, {
+                                  clientId: client.id,
+                                  channel: ch,
+                                  subject: `تواصل ${channelLabels[ch]} مع ${client.companyName}`,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-full border border-dashed border-[#c7d1c6] px-2 py-1 text-[#7d8a81] hover:border-emerald hover:text-emerald"
+                            >
+                              + {channelLabels[ch]}
+                            </button>
+                          ))}
+                    </div>
+
+                    {/* Smooth Channel Contact Bar */}
+                    {client && selected?.channel === "email" && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {client.email ? (
+                          <>
+                            <span className="rounded-md bg-[#edf3fb] px-2 py-0.5 font-mono text-[10px] text-[#2b5485] ltr">
+                              {client.email}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copyContact(client.email, "البريد الإلكتروني")}
+                              className="rounded p-1 text-[#6b7870] hover:bg-[#edf1ec]"
+                              title="نسخ البريد"
+                            >
+                              <Copy size={11} />
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openForm("clients", client as unknown as AnyRecord)}
+                            className="font-bold text-[#a06824] underline"
+                          >
+                            + أضف بريد العميل
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {client && selected?.channel === "instagram" && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {client.instagramHandle ? (
+                          <>
+                            <span className="rounded-md bg-[#fdf0f5] px-2 py-0.5 font-mono text-[10px] text-[#9c3262] ltr">
+                              @{client.instagramHandle}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => copyContact(`@${client.instagramHandle}`, "حساب إنستغرام")}
+                              className="rounded p-1 text-[#6b7870] hover:bg-[#edf1ec]"
+                              title="نسخ الحساب"
+                            >
+                              <Copy size={11} />
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => openForm("clients", client as unknown as AnyRecord)}
+                            className="font-bold text-[#9c3262] underline"
+                          >
+                            + أضف حساب إنستغرام
+                          </button>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
@@ -903,18 +1078,74 @@ export function Inbox() {
                     if ((event.metaKey || event.ctrlKey) && event.key === "Enter") send();
                   }}
                 />
-                <div className="mt-2 flex items-center justify-between">
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                   <span className="hidden text-[10px] text-[#98a199] sm:block">
                     Ctrl + Enter للإرسال
                   </span>
-                  <Button size="sm" loading={sending} disabled={!draft.trim()} onClick={send}>
-                    <Send size={14} />
-                    {selected.channel === "whatsapp" && data.integrations.whatsapp
-                      ? "إرسال عبر واتساب"
-                      : data.integrations.outbox
-                        ? "إرسال الرد"
-                        : "حفظ الرد"}
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selected.channel === "whatsapp" && waWebUrl && (
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        loading={sending}
+                        onClick={() => sendWithHandoff("wa_web")}
+                      >
+                        <ExternalLink size={13} />
+                        WhatsApp Web
+                      </Button>
+                    )}
+                    {selected.channel === "email" && (
+                      <>
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          loading={sending}
+                          onClick={() => sendWithHandoff("mailto")}
+                        >
+                          <Mail size={13} />
+                          تطبيق البريد
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          loading={sending}
+                          onClick={() => sendWithHandoff("gmail")}
+                          className="bg-[#2b5485] hover:bg-[#21426b]"
+                        >
+                          <ExternalLink size={13} />
+                          {draft.trim() ? "حفظ وفتح Gmail" : "فتح Gmail"}
+                        </Button>
+                      </>
+                    )}
+                    {selected.channel === "instagram" && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        loading={sending}
+                        onClick={() => sendWithHandoff("instagram")}
+                        className="bg-[#a23266] hover:bg-[#852753]"
+                      >
+                        <Camera size={13} />
+                        {draft.trim() ? "نسخ وفتح Instagram DM" : "فتح Instagram DM"}
+                      </Button>
+                    )}
+                    <Button
+                      size="sm"
+                      variant={selected.channel === "instagram" || (selected.channel === "email" && !data.integrations.emailDirect) ? "secondary" : "primary"}
+                      loading={sending}
+                      disabled={!draft.trim()}
+                      onClick={send}
+                    >
+                      <Send size={14} />
+                      {selected.channel === "whatsapp" && data.integrations.whatsapp
+                        ? "إرسال عبر واتساب"
+                        : selected.channel === "email" && data.integrations.emailDirect
+                          ? "إرسال بريد مباشر"
+                          : "حفظ في السجل"}
+                    </Button>
+                  </div>
                 </div>
               </footer>
             </>
@@ -940,14 +1171,65 @@ export function Inbox() {
                 </div>
               </div>
 
-              <div className="space-y-2 rounded-xl border border-line bg-white p-3 text-xs">
+              <div className="space-y-2.5 rounded-xl border border-line bg-white p-3 text-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#8a948c]"><Phone size={12} className="inline" /> الهاتف</span>
-                  <span className={`font-mono text-[11px] ltr ${phoneValid ? "" : "font-bold text-[#b54b3b]"}`}>
-                    {client.phone || "—"}
-                  </span>
+                  <span className="shrink-0 text-[#8a948c]"><Phone size={12} className="inline" /> الهاتف</span>
+                  {client.phone ? (
+                    <a
+                      href={waWebUrl || `tel:${client.phone}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={`truncate font-mono text-[11px] hover:underline ltr ${phoneValid ? "text-emerald" : "font-bold text-[#b54b3b]"}`}
+                    >
+                      {client.phone}
+                    </a>
+                  ) : (
+                    <span className="text-[#a6afa8]">—</span>
+                  )}
                 </div>
                 <div className="flex items-center justify-between gap-2">
+                  <span className="shrink-0 text-[#8a948c]"><Mail size={12} className="inline" /> البريد</span>
+                  {client.email ? (
+                    <a
+                      href={clientGmailUrl || clientMailtoUrl || "#"}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="truncate text-[11px] text-[#2b5485] hover:underline ltr"
+                    >
+                      {client.email}
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openForm("clients", client as unknown as AnyRecord)}
+                      className="text-[10px] font-semibold text-emerald hover:underline"
+                    >
+                      + إضافة
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="shrink-0 text-[#8a948c]"><Camera size={12} className="inline" /> إنستغرام</span>
+                  {client.instagramHandle ? (
+                    <a
+                      href={igDmUrl || "#"}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="truncate text-[11px] font-medium text-[#9c3262] hover:underline ltr"
+                    >
+                      @{client.instagramHandle}
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => openForm("clients", client as unknown as AnyRecord)}
+                      className="text-[10px] font-semibold text-[#9c3262] hover:underline"
+                    >
+                      + إضافة
+                    </button>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-2 border-t border-line pt-2">
                   <span className="text-[#8a948c]">المستحق</span>
                   <span className="font-bold">{formatMoney(clientOutstanding, data.company.currency)}</span>
                 </div>

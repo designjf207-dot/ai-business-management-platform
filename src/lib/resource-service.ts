@@ -14,6 +14,8 @@ import {
 } from "@/db/schema";
 import type { ResourceName } from "@/lib/types";
 import { resolveWhatsAppCredentials, sendWhatsAppText, toAsciiDigits } from "@/lib/whatsapp";
+import { isDirectEmailConfigured, sendDirectEmail } from "@/lib/email";
+import { normalizeInstagramHandle } from "@/lib/utils";
 
 function normalizeClientPhone(raw: unknown): string {
   const input = typeof raw === "string" ? raw.trim() : "";
@@ -126,6 +128,7 @@ export async function createResource(resource: ResourceName, companyId: string, 
         companyName: required(text(body.companyName), "اسم الشركة"),
         email: text(body.email),
         phone: normalizeClientPhone(body.phone),
+        instagramHandle: normalizeInstagramHandle(text(body.instagramHandle)),
         segment: text(body.segment, "standard"),
         status: text(body.status, "lead"),
         lifetimeValue: money(body.lifetimeValue),
@@ -235,6 +238,27 @@ export async function createResource(resource: ResourceName, companyId: string, 
             errorMessage = "رقم هاتف العميل غير مسجّل.";
             await logActivity(companyId, "message", "فشل إرسال واتساب", errorMessage, false);
           }
+        } else if (record.channel === "email" && isDirectEmailConfigured() && record.clientId) {
+          const [client] = await db
+            .select({ email: clients.email, companyName: clients.companyName })
+            .from(clients)
+            .where(and(eq(clients.id, record.clientId), eq(clients.companyId, companyId)))
+            .limit(1);
+          if (client?.email) {
+            const emailRes = await sendDirectEmail({
+              to: client.email,
+              subject: record.subject,
+              text: initialMessage,
+              fromName: company?.name,
+            });
+            if (emailRes.ok) {
+              deliveryStatus = "delivered";
+              externalId = emailRes.messageId;
+            } else {
+              deliveryStatus = "failed";
+              errorMessage = emailRes.error;
+            }
+          }
         }
         await db.insert(messages).values({
           conversationId: record.id,
@@ -296,6 +320,9 @@ export async function updateResource(resource: ResourceName, companyId: string, 
         ...(body.companyName !== undefined ? { companyName: required(text(body.companyName), "اسم الشركة") } : {}),
         ...(body.email !== undefined ? { email: text(body.email) } : {}),
         ...(body.phone !== undefined ? { phone: normalizeClientPhone(body.phone) } : {}),
+        ...(body.instagramHandle !== undefined
+          ? { instagramHandle: normalizeInstagramHandle(text(body.instagramHandle)) }
+          : {}),
         ...(body.segment !== undefined ? { segment: text(body.segment) } : {}),
         ...(body.status !== undefined ? { status: text(body.status) } : {}),
         ...(body.lifetimeValue !== undefined ? { lifetimeValue: money(body.lifetimeValue) } : {}),

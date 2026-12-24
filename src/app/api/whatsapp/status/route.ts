@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { desc, eq, isNull, or } from "drizzle-orm";
+import { eq, desc, isNull, or } from "drizzle-orm";
 import { db } from "@/db";
-import { webhookEvents } from "@/db/schema";
+import { companies, webhookEvents } from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
 import { detectAiProvider } from "@/lib/workspace";
+import { isDirectEmailConfigured } from "@/lib/email";
 import {
   inspectWhatsAppConnection,
   resolveWhatsAppCredentials,
@@ -18,6 +19,27 @@ export async function GET(request: Request) {
     const auth = await requireAuth();
     const creds = resolveWhatsAppCredentials(auth.company);
     const whatsapp = await inspectWhatsAppConnection(creds);
+    // Persist latest token health so global warning banners stay accurate
+    if (whatsapp.configured) {
+      await db
+        .update(companies)
+        .set({
+          whatsappTokenType:
+            whatsapp.tokenType === "unknown"
+              ? whatsapp.tokenIsPermanent
+                ? "permanent"
+                : auth.company.whatsappTokenType
+              : whatsapp.tokenType,
+          whatsappTokenExpiresAt: whatsapp.tokenExpiresAt
+            ? new Date(whatsapp.tokenExpiresAt)
+            : whatsapp.tokenIsPermanent
+              ? null
+              : auth.company.whatsappTokenExpiresAt,
+          whatsappTokenLastCheckedAt: new Date(),
+        })
+        .where(eq(companies.id, auth.user.companyId))
+        .catch(() => undefined);
+    }
     const origin = new URL(request.url).origin;
     const recentWebhooks = await db
       .select({
@@ -45,6 +67,8 @@ export async function GET(request: Request) {
       whatsapp,
       webhookUrl: `${origin}/api/webhooks/whatsapp`,
       verifyTokenConfigured: Boolean(process.env.WHATSAPP_VERIFY_TOKEN),
+      emailDirectConfigured: isDirectEmailConfigured(),
+      inboxWebhookConfigured: Boolean(process.env.INBOX_WEBHOOK_TOKEN),
       recentWebhooks,
       aiProvider: detectAiProvider(),
       aiModel:

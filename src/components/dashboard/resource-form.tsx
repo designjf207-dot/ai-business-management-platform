@@ -124,7 +124,8 @@ function InnerForm({ state }: { state: FormState }) {
     <form onSubmit={submit} className="space-y-5 p-5 sm:p-6">
       {resource === "clients" && <>
         <div className="grid gap-4 sm:grid-cols-2"><Field label="اسم جهة الاتصال" name="name" defaultValue={value("name")} required /><Field label="اسم الشركة / النشاط" name="companyName" defaultValue={value("companyName")} required /></div>
-        <div className="grid gap-4 sm:grid-cols-2"><Field label="البريد الإلكتروني" name="email" type="email" defaultValue={value("email")} /><div><label className="label" htmlFor="field-phone">رقم التواصل (دولي لواتساب)</label><PhoneInput id="field-phone" name="phone" defaultValue={String(value("phone", ""))} defaultCountryCode={defaultCountryCode} /></div></div>
+        <div className="grid gap-4 sm:grid-cols-2"><Field label="البريد الإلكتروني" name="email" type="email" defaultValue={value("email")} placeholder="client@company.com" /><Field label="حساب إنستغرام (اسم المستخدم أو الرابط)" name="instagramHandle" defaultValue={value("instagramHandle")} placeholder="@username أو instagram.com/username" /></div>
+        <div><label className="label" htmlFor="field-phone">رقم التواصل (دولي لواتساب)</label><PhoneInput id="field-phone" name="phone" defaultValue={String(value("phone", ""))} defaultCountryCode={defaultCountryCode} /></div>
         <div className="grid gap-4 sm:grid-cols-3"><Select label="حالة العميل" name="status" defaultValue={value("status", "lead")} options={{ lead: "عميل محتمل", active: "نشط", at_risk: "يحتاج متابعة" }} /><Select label="التصنيف" name="segment" defaultValue={value("segment", "standard")} options={{ standard: "عادي", vip: "مميز" }} /><Field label={`قيمة التعاملات (${currency})`} name="lifetimeValue" type="number" defaultValue={value("lifetimeValue", 0)} /></div>
         <Area label="ملاحظات الحساب" name="notes" defaultValue={value("notes")} placeholder="تفضيلات العميل، الاتفاقات، وما يجب أن يعرفه الفريق..." />
       </>}
