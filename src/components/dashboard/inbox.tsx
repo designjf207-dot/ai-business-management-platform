@@ -270,24 +270,24 @@ export function Inbox() {
 
   // Sync messages when selection changes
   useEffect(() => {
-    if (!selected) {
-      setThread([]);
-      return;
-    }
+    if (!selected) return;
     let active = true;
     const isUnifiedClient = viewMode === "unified" && Boolean(activeItem?.clientId);
     const localIds = new Set((activeItem?.allConversations || [selected]).map((c) => c.id));
     const channelMap = new Map(data.conversations.map((c) => [c.id, c.channel]));
-    setThread(
-      data.messages
-        .filter((m) => localIds.has(m.conversationId))
-        .map((m) => ({ ...m, channel: channelMap.get(m.conversationId) })),
-    );
-    setLoading(true);
-
     const url = isUnifiedClient
       ? `/api/conversations/sync?clientId=${activeItem!.clientId}`
       : `/api/conversations/${selected.id}/messages`;
+
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setThread(
+        data.messages
+          .filter((m) => localIds.has(m.conversationId))
+          .map((m) => ({ ...m, channel: channelMap.get(m.conversationId) })),
+      );
+      setLoading(true);
+    });
 
     fetch(url, { cache: "no-store" })
       .then((res) => res.json())

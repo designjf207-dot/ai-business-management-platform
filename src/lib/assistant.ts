@@ -203,7 +203,7 @@ export async function runAssistant(companyId: string, userId: string, command: s
     } else {
       intent = "help";
       response = ar
-        ? "أستطيع تنفيذ أوامر مثل: «ما الذي يحتاج انتباهي؟»، «من لم يدفع؟»، «لخص المبيعات»، «ما مواعيدي القادمة؟» أو «ذكّرني بمتابعة العميل غداً». يمكنك أيضاً كتابة اسم عميل لعرض ملخص حسابه. أعمل الآن بالمحرك المحلي، والردود الحرة تتحسن عند ربط OpenAI."
+        ? "أستطيع تنفيذ أوامر مثل: «ما الذي يحتاج انتباهي؟»، «من لم يدفع؟»، «لخص المبيعات»، «ما مواعيدي القادمة؟» أو «ذكّرني بمتابعة العميل غداً». يمكنك أيضاً كتابة اسم عميل لعرض ملخص حسابه. أعمل الآن بالمحرك المحلي، وتتوفر الردود الحرة عند ربط Gemini أو OpenRouter أو OpenAI."
         : language === "fr" ? "Le moteur local exécute les rappels en français. Pour une analyse libre en français, connectez OpenAI. Vous pouvez aussi utiliser l’arabe ou l’anglais pour les rapports locaux."
         : language === "es" ? "El motor local puede crear recordatorios en español. Para análisis libres en español, conecta OpenAI. También puedes usar árabe o inglés para los informes locales."
         : language === "de" ? "Die lokale Engine kann Erinnerungen auf Deutsch erstellen. Für freie Analysen auf Deutsch verbinde OpenAI. Arabisch und Englisch werden für lokale Berichte ebenfalls unterstützt."

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { AlertCircle, CheckCircle2 } from "lucide-react";
 
 const COUNTRY_CODES = [
@@ -115,25 +115,22 @@ export function PhoneInput({
   const [isCustom, setIsCustom] = useState(initial.isCustom);
   const [localNumber, setLocalNumber] = useState(initial.local);
 
-  useEffect(() => {
-    if (value !== undefined) {
-      const parsed = parsePhone(value, defaultCountryCode);
-      setCountryCode(parsed.code);
-      setIsCustom(parsed.isCustom);
-      setLocalNumber(parsed.local);
-    }
-  }, [value, defaultCountryCode]);
+  const controlledParsed =
+    value !== undefined ? parsePhone(value, defaultCountryCode) : null;
+  const effectiveCode = controlledParsed ? controlledParsed.code : countryCode;
+  const effectiveCustom = controlledParsed ? controlledParsed.isCustom : isCustom;
+  const effectiveLocal = controlledParsed ? controlledParsed.local : localNumber;
 
-  const asciiLocal = toAsciiDigits(localNumber).replace(/[^\d]/g, "");
-  const sanitizedLocal = isCustom ? asciiLocal : asciiLocal.replace(/^0+/, "");
+  const asciiLocal = toAsciiDigits(effectiveLocal).replace(/[^\d]/g, "");
+  const sanitizedLocal = effectiveCustom ? asciiLocal : asciiLocal.replace(/^0+/, "");
   const fullValue = sanitizedLocal
-    ? isCustom
+    ? effectiveCustom
       ? `+${sanitizedLocal}`
-      : `${countryCode}${sanitizedLocal}`
+      : `${effectiveCode}${sanitizedLocal}`
     : "";
   const totalDigits = fullValue.replace(/[^\d]/g, "").length;
   const isValid = !fullValue || (totalDigits >= 8 && totalDigits <= 15);
-  const startsWithZeroHint = !isCustom && toAsciiDigits(localNumber).trim().startsWith("0");
+  const startsWithZeroHint = !effectiveCustom && toAsciiDigits(effectiveLocal).trim().startsWith("0");
 
   function emit(nextCode: string, nextCustom: boolean, nextLocal: string) {
     const clean = nextCustom
@@ -153,7 +150,7 @@ export function PhoneInput({
     }
     setIsCustom(false);
     setCountryCode(val);
-    emit(val, false, localNumber);
+    emit(val, false, effectiveLocal);
   }
 
   function handleLocalChange(raw: string) {
@@ -161,7 +158,7 @@ export function PhoneInput({
     const stripped = ascii.trim().replace(/[\s\-().]/g, "");
 
     if (stripped.startsWith("+") || stripped.startsWith("00")) {
-      const parsed = parsePhone(stripped, isCustom ? defaultCountryCode : countryCode);
+      const parsed = parsePhone(stripped, effectiveCustom ? defaultCountryCode : effectiveCode);
       setCountryCode(parsed.code);
       setIsCustom(parsed.isCustom);
       setLocalNumber(parsed.local);
@@ -170,9 +167,9 @@ export function PhoneInput({
     }
 
     const digitsOnly = ascii.replace(/[^\d]/g, "");
-    if (!isCustom && digitsOnly.length >= 11 && !digitsOnly.startsWith("0")) {
-      const parsed = parsePhone(digitsOnly, countryCode);
-      if (parsed.code !== countryCode && !parsed.isCustom) {
+    if (!effectiveCustom && digitsOnly.length >= 11 && !digitsOnly.startsWith("0")) {
+      const parsed = parsePhone(digitsOnly, effectiveCode);
+      if (parsed.code !== effectiveCode && !parsed.isCustom) {
         setCountryCode(parsed.code);
         setLocalNumber(parsed.local);
         emit(parsed.code, false, parsed.local);
@@ -181,7 +178,7 @@ export function PhoneInput({
     }
 
     setLocalNumber(digitsOnly);
-    emit(countryCode, isCustom, digitsOnly);
+    emit(effectiveCode, effectiveCustom, digitsOnly);
   }
 
   return (
@@ -189,7 +186,7 @@ export function PhoneInput({
       <div className="flex gap-2" dir="ltr">
         <select
           aria-label="رمز الدولة"
-          value={isCustom ? "CUSTOM" : countryCode}
+          value={effectiveCustom ? "CUSTOM" : effectiveCode}
           onChange={(e) => handleCodeChange(e.target.value)}
           className="input w-[148px] shrink-0 px-2.5 text-xs font-semibold"
         >
@@ -205,9 +202,9 @@ export function PhoneInput({
           type="tel"
           inputMode="tel"
           dir="ltr"
-          value={localNumber}
+          value={effectiveLocal}
           onChange={(e) => handleLocalChange(e.target.value)}
-          placeholder={isCustom ? "218912345678" : countryCode === "+966" ? "501234567" : countryCode === "+249" ? "912345678" : "1134223567"}
+          placeholder={effectiveCustom ? "218912345678" : effectiveCode === "+966" ? "501234567" : effectiveCode === "+249" ? "912345678" : "1134223567"}
           required={required}
           className="input ltr flex-1 font-mono"
         />

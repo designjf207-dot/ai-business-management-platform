@@ -74,7 +74,7 @@ type HealthReport = {
 };
 
 export function Settings() {
-  const { data, setData, notify } = useWorkspace();
+  const { data, setData, refresh, notify } = useWorkspace();
   const [autoReminders, setAutoReminders] = useState(data.company.autoReminders);
   const [autoReplies, setAutoReplies] = useState(data.company.autoReplies);
   const [autoFollowups, setAutoFollowups] = useState(Boolean(data.company.autoFollowups ?? true));
@@ -98,6 +98,11 @@ export function Settings() {
   const [testSending, setTestSending] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [profileName, setProfileName] = useState(data.user.name);
+  const [profileTitle, setProfileTitle] = useState(data.user.title);
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [profileSaving, setProfileSaving] = useState(false);
 
   const staff = Array.from(
     new Set([
@@ -119,8 +124,48 @@ export function Settings() {
   }
 
   useEffect(() => {
-    loadHealth();
+    let active = true;
+    fetch("/api/whatsapp/status", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (active && json) setHealth(json as HealthReport);
+      })
+      .finally(() => {
+        if (active) setHealthLoading(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
+
+  async function saveProfile() {
+    setProfileSaving(true);
+    try {
+      const res = await fetch("/api/profile", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: profileName,
+          title: profileTitle,
+          ...(newPassword ? { currentPassword, newPassword } : {}),
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "تعذر تحديث الحساب");
+      setData((curr) => ({ ...curr, user: json.user }));
+      setCurrentPassword("");
+      setNewPassword("");
+      notify(
+        json.passwordChanged
+          ? "تم تحديث بيانات الحساب وكلمة المرور بنجاح"
+          : "تم تحديث الملف الشخصي بنجاح",
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "تعذر تحديث الحساب", "error");
+    } finally {
+      setProfileSaving(false);
+    }
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -193,6 +238,12 @@ export function Settings() {
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "تعذر تشغيل الأتمتة");
       setAutoReport(json);
+      await Promise.all([
+        refresh("tasks"),
+        refresh("invoices"),
+        refresh("clients"),
+        refresh("conversations"),
+      ]);
       notify(`اكتملت دورة الأتمتة — تم إنشاء ${json.created || 0} إجراءات تلقائية`);
     } catch (err) {
       notify(err instanceof Error ? err.message : "تعذر تشغيل الأتمتة", "error");
@@ -952,6 +1003,66 @@ export function Settings() {
             >
               طلب ترقية الباقة
             </a>
+          </section>
+
+          <section className="panel p-5">
+            <div className="mb-4 flex items-center gap-2">
+              <UsersRound size={17} className="text-emerald" />
+              <h3 className="text-sm font-bold">حسابي الشخصي وكلمة المرور</h3>
+            </div>
+            <div className="space-y-3">
+              <div>
+                <label className="label">الاسم الظاهر</label>
+                <input
+                  className="input"
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                />
+              </div>
+              <div>
+                <label className="label">المسمى الوظيفي</label>
+                <input
+                  className="input"
+                  value={profileTitle}
+                  onChange={(e) => setProfileTitle(e.target.value)}
+                />
+              </div>
+              {!data.integrations.isDemo && (
+                <div className="grid gap-3 border-t border-line pt-3 sm:grid-cols-2">
+                  <div>
+                    <label className="label">كلمة المرور الحالية</label>
+                    <input
+                      className="input ltr"
+                      type="password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      placeholder="للتغيير فقط"
+                    />
+                  </div>
+                  <div>
+                    <label className="label">كلمة المرور الجديدة</label>
+                    <input
+                      className="input ltr"
+                      type="password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="8 أحرف فأكثر"
+                    />
+                  </div>
+                </div>
+              )}
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="w-full"
+                loading={profileSaving}
+                onClick={saveProfile}
+              >
+                <Save size={14} />
+                حفظ بيانات الحساب
+              </Button>
+            </div>
           </section>
 
           <section className="panel p-5">

@@ -69,7 +69,8 @@ export function AssistantPanel() {
     window.speechSynthesis.speak(utterance);
   }
 
-  const suggestions = ["ما الذي يحتاج انتباهي اليوم؟", "من لم يدفع حتى الآن؟", "لخص أداء المبيعات", "ذكّرني بمتابعة بيت الورد غداً"];
+  const sampleClient = data.clients[0]?.companyName || "أهم عميل";
+  const suggestions = ["ما الذي يحتاج انتباهي اليوم؟", "من لم يدفع حتى الآن؟", "لخص أداء المبيعات", `ذكّرني بمتابعة ${sampleClient} غداً`];
   return <AnimatePresence>
     {assistantOpen && <>
       <motion.div className="fixed inset-0 z-[69] bg-[#10251e]/30 backdrop-blur-[2px] lg:bg-transparent lg:backdrop-blur-none" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setAssistantOpen(false)} />

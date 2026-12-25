@@ -5,7 +5,7 @@ import { useState } from "react";
 import { ArrowLeft, Building2, CheckCircle2, MessageCircle, Sparkles, UserPlus } from "lucide-react";
 import { Button, Modal } from "@/components/ui";
 import { useWorkspace } from "./workspace-context";
-import { PhoneInput } from "./phone-input";
+import { PhoneInput, countryCodeFromTimezone } from "./phone-input";
 
 export function OnboardingModal() {
   const { data, setData, save, notify } = useWorkspace();
@@ -161,7 +161,21 @@ export function OnboardingModal() {
             </div>
             <div>
               <label className="label">رقم الهاتف (دولي لواتساب)</label>
-              <PhoneInput value={clientPhone} onChange={setClientPhone} />
+              <PhoneInput
+                value={clientPhone}
+                onChange={setClientPhone}
+                defaultCountryCode={
+                  currency === "SAR"
+                    ? "+966"
+                    : currency === "AED"
+                      ? "+971"
+                      : currency === "SDG"
+                        ? "+249"
+                        : currency === "EGP"
+                          ? "+20"
+                          : countryCodeFromTimezone(data.company.timezone)
+                }
+              />
             </div>
             <div className="flex justify-between pt-3">
               <Button variant="ghost" onClick={() => setStep(1)}>السابق</Button>
