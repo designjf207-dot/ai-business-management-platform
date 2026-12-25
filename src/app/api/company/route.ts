@@ -42,6 +42,12 @@ export async function PATCH(request: Request) {
       ...(body.autoReplies !== undefined
         ? { autoReplies: Boolean(body.autoReplies) }
         : {}),
+      ...(body.autoFollowups !== undefined
+        ? { autoFollowups: Boolean(body.autoFollowups) }
+        : {}),
+      ...(body.autoWhatsappAiReply !== undefined
+        ? { autoWhatsappAiReply: Boolean(body.autoWhatsappAiReply) }
+        : {}),
       ...(body.reminderTone !== undefined
         ? { reminderTone: String(body.reminderTone) }
         : {}),

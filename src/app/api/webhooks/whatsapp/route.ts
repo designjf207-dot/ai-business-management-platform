@@ -7,12 +7,14 @@ import {
   fetchWhatsAppMedia,
   normalizeWhatsAppPhone,
   phonesMatch,
+  sendWhatsAppText,
   transcribeAudioWithGemini,
   translateMetaError,
   verifyMetaSignature,
   verifyTokenMatches,
 } from "@/lib/whatsapp";
 import { resolveWhatsAppCredentialsForCompany } from "@/lib/platform";
+import { generateConversationDraft } from "@/lib/assistant";
 
 export const dynamic = "force-dynamic";
 
@@ -491,6 +493,48 @@ export async function POST(request: Request) {
             false,
           );
           processed += 1;
+
+          // Optional AI Auto-Reply on inbound WhatsApp messages
+          if (
+            !isEcho &&
+            targetCompany.autoWhatsappAiReply &&
+            waCreds.phoneNumberId &&
+            waCreds.accessToken &&
+            normalizedSender
+          ) {
+            try {
+              const ai = await generateConversationDraft(companyId, conversation.id);
+              if (ai.draft?.trim()) {
+                const sent = await sendWhatsAppText(normalizedSender, ai.draft.trim(), waCreds);
+                await db.insert(messages).values({
+                  conversationId: conversation.id,
+                  direction: "outbound",
+                  senderName: "مُدير الذكي (تلقائي)",
+                  body: ai.draft.trim().slice(0, 5000),
+                  language: /[\u0600-\u06FF]/.test(ai.draft) ? "ar" : "en",
+                  isAi: true,
+                  deliveryStatus: sent.ok ? "delivered" : "failed",
+                  externalId: sent.ok ? sent.messageId : null,
+                  errorMessage: sent.ok ? null : sent.error,
+                });
+                if (sent.ok) {
+                  await db
+                    .update(conversations)
+                    .set({ status: "pending", lastMessageAt: new Date() })
+                    .where(eq(conversations.id, conversation.id));
+                  await logActivity(
+                    companyId,
+                    "message",
+                    `رد تلقائي ذكي على ${client.companyName}`,
+                    ai.draft.trim().slice(0, 240),
+                    true,
+                  );
+                }
+              }
+            } catch (aiErr) {
+              console.error("AI auto-reply skipped:", aiErr);
+            }
+          }
         }
       }
     }

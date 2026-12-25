@@ -26,7 +26,7 @@ export async function GET(request: Request) {
 
     for (const company of allCompanies) {
       let reminders: Awaited<ReturnType<typeof runAutomation>> | null = null;
-      if (company.autoReminders) {
+      if (company.autoReminders || company.autoFollowups) {
         reminders = await runAutomation(company.id);
       }
 

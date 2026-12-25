@@ -77,6 +77,10 @@ export function Settings() {
   const { data, setData, notify } = useWorkspace();
   const [autoReminders, setAutoReminders] = useState(data.company.autoReminders);
   const [autoReplies, setAutoReplies] = useState(data.company.autoReplies);
+  const [autoFollowups, setAutoFollowups] = useState(Boolean(data.company.autoFollowups ?? true));
+  const [autoWhatsappAiReply, setAutoWhatsappAiReply] = useState(Boolean(data.company.autoWhatsappAiReply ?? false));
+  const [autoRunning, setAutoRunning] = useState(false);
+  const [autoReport, setAutoReport] = useState<Record<string, number | string> | null>(null);
   const [waAutoReminders, setWaAutoReminders] = useState(Boolean(data.company.whatsappAutoReminders));
   const [waPhoneId, setWaPhoneId] = useState(data.company.whatsappPhoneNumberId || "");
   const [waAppId, setWaAppId] = useState(data.company.whatsappAppId || "");
@@ -127,6 +131,8 @@ export function Settings() {
       taxRate: Number(values.taxRate ?? 15),
       autoReminders,
       autoReplies,
+      autoFollowups,
+      autoWhatsappAiReply,
       whatsappPhoneNumberId: waPhoneId,
       whatsappAppId: waAppId,
       whatsappAutoReminders: waAutoReminders,
@@ -176,6 +182,22 @@ export function Settings() {
       notify(error instanceof Error ? error.message : "تعذر الحفظ", "error");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function runAllAutomationsNow() {
+    setAutoRunning(true);
+    setAutoReport(null);
+    try {
+      const res = await fetch("/api/automation/run", { method: "POST" });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "تعذر تشغيل الأتمتة");
+      setAutoReport(json);
+      notify(`اكتملت دورة الأتمتة — تم إنشاء ${json.created || 0} إجراءات تلقائية`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "تعذر تشغيل الأتمتة", "error");
+    } finally {
+      setAutoRunning(false);
     }
   }
 
@@ -791,27 +813,61 @@ export function Settings() {
           </section>
 
           <section className="panel p-5 sm:p-6">
-            <div className="mb-2 flex items-center gap-3">
-              <span className="flex size-10 items-center justify-center rounded-xl bg-[#edf3eb] text-emerald">
-                <Bot size={19} />
-              </span>
-              <div>
-                <h3 className="text-sm font-bold">سلوك المساعد والأتمتة</h3>
-                <p className="mt-1 text-xs text-[#859087]">قواعد واضحة يمكنك إيقافها في أي وقت.</p>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <span className="flex size-10 items-center justify-center rounded-xl bg-[#edf3eb] text-emerald">
+                  <Bot size={19} />
+                </span>
+                <div>
+                  <h3 className="text-sm font-bold">مركز الأتمتة الذكية الكاملة</h3>
+                  <p className="mt-1 text-xs text-[#859087]">تشغيل تلقائي يومي وعند فتح اللوحة — مع إمكانية التشغيل الفوري بضغطة زر.</p>
+                </div>
               </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={autoRunning}
+                onClick={runAllAutomationsNow}
+              >
+                <Zap size={14} />
+                تشغيل كل الأتمتات الآن
+              </Button>
             </div>
+            {autoReport && (
+              <div className="mb-3 grid grid-cols-2 gap-2 rounded-2xl border border-[#d6e4cc] bg-[#f4f8ee] p-3 text-[11px] sm:grid-cols-3">
+                <div>إجراءات جديدة: <b className="text-emerald">{String(autoReport.created ?? 0)}</b></div>
+                <div>فواتير متأخرة: <b>{String(autoReport.overdueInvoices ?? 0)}</b></div>
+                <div>عملاء خاملون: <b>{String(autoReport.staleClients ?? 0)}</b></div>
+                <div>محادثات متأخرة (SLA): <b>{String(autoReport.slaConversations ?? 0)}</b></div>
+                <div>طلبات قريبة/متأخرة: <b>{String(autoReport.overdueOrders ?? 0)}</b></div>
+                <div>مواعيد خلال 24س: <b>{String(autoReport.upcomingAppointments ?? 0)}</b></div>
+              </div>
+            )}
             <div className="divide-y divide-line">
               <Toggle
                 checked={autoReminders}
                 onChange={setAutoReminders}
-                label="تجهيز تذكيرات الاستحقاق تلقائياً"
-                description="يفحص المتأخر وما يستحق خلال يومين (يومياً الساعة 8:00 UTC وعند فتح اللوحة)."
+                label="تحديث الفواتير المتأخرة وتجهيز تذكيرات التحصيل"
+                description="يحوّل أي فاتورة تجاوزت الاستحقاق إلى متأخرة وينشئ مهام تحصيل دون تكرار (يومياً 8:00 UTC وعند فتح اللوحة)."
+              />
+              <Toggle
+                checked={autoFollowups}
+                onChange={setAutoFollowups}
+                label="المتابعة التلقائية للعملاء والطلبات والمحادثات والمواعيد"
+                description="يرصد العملاء الصامتين (+7 أيام / تحويل لخطر بعد 14 يوم)، المحادثات غير المجاب عليها (+4 ساعات)، الطلبات المتأخرة، والمواعيد خلال 24 ساعة."
               />
               <Toggle
                 checked={autoReplies}
                 onChange={setAutoReplies}
                 label="إتاحة مسودات الرد الذكية"
                 description="يقترح المساعد رداً من سياق المحادثة والفواتير والطلبات، ولا يرسله قبل مراجعتك."
+              />
+              <Toggle
+                checked={autoWhatsappAiReply}
+                onChange={setAutoWhatsappAiReply}
+                label="الرد التلقائي الذكي بالذكاء الاصطناعي على واتساب الوارد"
+                description="عند وصول رسالة جديدة من عميل على واتساب، يجهّز Gemini رداً مبنياً على بيانات حسابه ويرسله تلقائياً (أوقفه إذا كنت تفضّل المراجعة اليدوية دائماً)."
               />
             </div>
             <button

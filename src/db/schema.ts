@@ -31,6 +31,8 @@ export const companies = pgTable("companies", {
   timezone: text("timezone").notNull().default("Asia/Riyadh"),
   autoReminders: boolean("auto_reminders").notNull().default(true),
   autoReplies: boolean("auto_replies").notNull().default(true),
+  autoFollowups: boolean("auto_followups").notNull().default(true),
+  autoWhatsappAiReply: boolean("auto_whatsapp_ai_reply").notNull().default(false),
   reminderTone: text("reminder_tone").notNull().default("friendly"),
   taxRate: numeric("tax_rate", { precision: 5, scale: 2 }).notNull().default("15"),
   whatsappPhoneNumberId: text("whatsapp_phone_number_id").notNull().default(""),
