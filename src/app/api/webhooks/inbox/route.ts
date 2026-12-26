@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     );
     const name = String(customer.name || "عميل").trim();
     const companyName = String(customer.companyName || name).trim();
-    if (!companyId || !body || !["whatsapp", "email", "instagram", "web"].includes(channel)) return NextResponse.json({ error: "companyId, message, and a supported channel are required" }, { status: 400 });
+    if (!companyId || !body || !["whatsapp", "messenger", "email", "instagram", "web"].includes(channel)) return NextResponse.json({ error: "companyId, message, and a supported channel are required" }, { status: 400 });
     if (body.length > 5000) return NextResponse.json({ error: "Message exceeds 5000 characters" }, { status: 400 });
     const externalId = input.externalId ? String(input.externalId) : null;
     if (externalId) {

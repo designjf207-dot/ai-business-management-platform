@@ -14,6 +14,7 @@ export function MetricCard({ label, value, note, icon, trend, tone = "default" }
 
 export function ChannelIcon({ channel, size = 16 }: { channel: string; size?: number }) {
   if (channel === "whatsapp") return <MessageCircle size={size} />;
+  if (channel === "messenger") return <MessageCircle size={size} className="text-[#0866ff]" />;
   if (channel === "email") return <Mail size={size} />;
   if (channel === "instagram") return <Camera size={size} />;
   if (channel === "phone") return <Phone size={size} />;

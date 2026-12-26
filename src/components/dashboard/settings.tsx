@@ -44,6 +44,23 @@ type WebhookEventLog = {
   createdAt: string;
 };
 
+type MetaPagesReport = {
+  webhookUrl: string;
+  verifyTokenConfigured: boolean;
+  connected: {
+    pageId: string;
+    pageName: string;
+    igId: string;
+    igUsername: string;
+  };
+  pages: Array<{
+    id: string;
+    name: string;
+    subscribed: boolean;
+    instagram: { id: string; username: string } | null;
+  }>;
+};
+
 type HealthReport = {
   whatsapp: {
     configured: boolean;
@@ -98,6 +115,9 @@ export function Settings() {
   const [testSending, setTestSending] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [metaPages, setMetaPages] = useState<MetaPagesReport | null>(null);
+  const [subscribingPageId, setSubscribingPageId] = useState("");
+  const [copiedMetaUrl, setCopiedMetaUrl] = useState(false);
   const [profileName, setProfileName] = useState(data.user.name);
   const [profileTitle, setProfileTitle] = useState(data.user.title);
   const [currentPassword, setCurrentPassword] = useState("");
@@ -125,10 +145,14 @@ export function Settings() {
 
   useEffect(() => {
     let active = true;
-    fetch("/api/whatsapp/status", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((json) => {
-        if (active && json) setHealth(json as HealthReport);
+    Promise.all([
+      fetch("/api/whatsapp/status", { cache: "no-store" }).then((res) => (res.ok ? res.json() : null)),
+      fetch("/api/meta/channels", { cache: "no-store" }).then((res) => (res.ok ? res.json() : null)),
+    ])
+      .then(([waJson, metaJson]) => {
+        if (!active) return;
+        if (waJson) setHealth(waJson as HealthReport);
+        if (metaJson) setMetaPages(metaJson as MetaPagesReport);
       })
       .finally(() => {
         if (active) setHealthLoading(false);
@@ -137,6 +161,26 @@ export function Settings() {
       active = false;
     };
   }, []);
+
+  async function enableMetaPage(pageId: string) {
+    setSubscribingPageId(pageId);
+    try {
+      const res = await fetch("/api/meta/channels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pageId }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "تعذر تفعيل الصفحة");
+      notify(json.message || "تم تفعيل الصفحة بنجاح");
+      const refreshMeta = await fetch("/api/meta/channels", { cache: "no-store" });
+      if (refreshMeta.ok) setMetaPages((await refreshMeta.json()) as MetaPagesReport);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "تعذر تفعيل الصفحة", "error");
+    } finally {
+      setSubscribingPageId("");
+    }
+  }
 
   async function saveProfile() {
     setProfileSaving(true);
@@ -812,6 +856,76 @@ export function Settings() {
             </div>
 
             {/* Email & Instagram Channel Readiness */}
+            <div className="mt-4 rounded-2xl border border-[#d7e3f4] bg-[#f5f9ff] p-4 text-xs">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 font-bold text-[#1447a6]">
+                  <MessageCircle size={15} />
+                  قنوات Meta المباشرة (ماسنجر + إنستغرام DM)
+                </span>
+                <Badge tone={metaPages?.pages?.some((p) => p.subscribed) ? "green" : "amber"}>
+                  {metaPages?.pages?.some((p) => p.subscribed)
+                    ? "مشترك وجاهز"
+                    : "جاهز للتفعيل بنقرة"}
+                </Badge>
+              </div>
+              {metaPages?.webhookUrl && (
+                <div className="mb-3 flex items-center gap-2">
+                  <code className="flex-1 truncate rounded-lg bg-white px-2.5 py-1.5 font-mono text-[10.5px] ltr">
+                    {metaPages.webhookUrl}
+                  </code>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={async () => {
+                      await navigator.clipboard.writeText(metaPages.webhookUrl).catch(() => undefined);
+                      setCopiedMetaUrl(true);
+                      window.setTimeout(() => setCopiedMetaUrl(false), 2000);
+                    }}
+                  >
+                    {copiedMetaUrl ? <Check size={12} /> : <Copy size={12} />}
+                    {copiedMetaUrl ? "تم" : "نسخ"}
+                  </Button>
+                </div>
+              )}
+              {metaPages?.pages && metaPages.pages.length > 0 ? (
+                <div className="space-y-2">
+                  {metaPages.pages.map((p) => (
+                    <div
+                      key={p.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#dce6f5] bg-white px-3 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-ink">صفحة فيسبوك: {p.name}</p>
+                        <p className="mt-0.5 text-[10.5px] text-[#6d7a71]">
+                          {p.instagram ? (
+                            <span className="font-semibold text-[#9c3262]">
+                              إنستغرام مربوط: @{p.instagram.username || p.instagram.id}
+                            </span>
+                          ) : (
+                            "إنستغرام غير مربوط بهذه الصفحة بعد — اربطه من إعدادات Meta لتفعيل DM المباشر."
+                          )}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant={p.subscribed ? "secondary" : "primary"}
+                        loading={subscribingPageId === p.id}
+                        onClick={() => enableMetaPage(p.id)}
+                      >
+                        {p.subscribed ? "إعادة تأكيد الاشتراك" : "تفعيل استقبال ماسنجر"}
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-[#5c6b63]">
+                  ستظهر صفحات فيسبوك وحسابات إنستغرام المرتبطة بالرمز الدائم هنا تلقائياً عند توفرها.
+                </p>
+              )}
+            </div>
+
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <div className="rounded-xl border border-line bg-[#fafcf9] p-3 text-[11px]">
                 <div className="flex items-center justify-between">

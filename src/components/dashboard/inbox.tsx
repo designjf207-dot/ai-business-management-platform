@@ -45,10 +45,18 @@ type ThreadMessage = Message & { channel?: string };
 
 const channelLabels: Record<string, string> = {
   whatsapp: "واتساب",
+  messenger: "ماسنجر",
   instagram: "إنستغرام",
   email: "بريد",
   web: "موقع",
 };
+
+const QUICK_REPLIES = [
+  { label: "ترحيب", text: "أهلاً بك! شكراً لتواصلك معنا، كيف نقدر نساعدك اليوم؟" },
+  { label: "استلام الطلب", text: "تم استلام طلبك بنجاح وجارٍ مراجعته الآن، وسنوافيك بالتحديث فوراً." },
+  { label: "متابعة سداد", text: "تذكير لطيف بشأن الفاتورة المستحقة، إذا تم التحويل يُرجى مشاركة الإيصال لتحديث الحساب." },
+  { label: "تأكيد موعد", text: "تم تأكيد الموعد بنجاح، ونتطلع للتحدث معك في الوقت المحدد." },
+];
 
 type UnifiedItem = {
   key: string;
@@ -920,11 +928,13 @@ export function Inbox() {
                               active
                                 ? conv.channel === "whatsapp"
                                   ? "border-emerald bg-[#e8f5ed] text-emerald"
-                                  : conv.channel === "instagram"
-                                    ? "border-[#b53d73] bg-[#fdf0f5] text-[#9c3262]"
-                                    : conv.channel === "email"
-                                      ? "border-[#3a689d] bg-[#edf3fb] text-[#2b5485]"
-                                      : "border-forest bg-forest text-white"
+                                  : conv.channel === "messenger"
+                                    ? "border-[#0866ff] bg-[#eef4ff] text-[#0866ff]"
+                                    : conv.channel === "instagram"
+                                      ? "border-[#b53d73] bg-[#fdf0f5] text-[#9c3262]"
+                                      : conv.channel === "email"
+                                        ? "border-[#3a689d] bg-[#edf3fb] text-[#2b5485]"
+                                        : "border-forest bg-forest text-white"
                                 : "border-line bg-[#f7f9f5] text-[#6d7a71] hover:border-[#b7c6ba]"
                             }`}
                           >
@@ -1065,6 +1075,22 @@ export function Inbox() {
                     </Badge>
                   )}
                 </div>
+                <div className="no-scrollbar mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                  <span className="shrink-0 text-[10px] text-[#8f9991]">ردود سريعة:</span>
+                  {QUICK_REPLIES.map((qr) => (
+                    <button
+                      key={qr.label}
+                      type="button"
+                      onClick={() => {
+                        setDraft(qr.text);
+                        setDraftEngine("");
+                      }}
+                      className="shrink-0 rounded-full border border-line bg-[#f7f9f5] px-2.5 py-0.5 text-[10px] font-medium text-[#55645a] transition hover:border-emerald hover:bg-[#edf5ea] hover:text-emerald"
+                    >
+                      {qr.label}
+                    </button>
+                  ))}
+                </div>
                 <textarea
                   className="input min-h-16 resize-none"
                   dir="auto"
@@ -1133,7 +1159,12 @@ export function Inbox() {
                     )}
                     <Button
                       size="sm"
-                      variant={selected.channel === "instagram" || (selected.channel === "email" && !data.integrations.emailDirect) ? "secondary" : "primary"}
+                      variant={
+                        (selected.channel === "instagram" && !client?.instagramId) ||
+                        (selected.channel === "email" && !data.integrations.emailDirect)
+                          ? "secondary"
+                          : "primary"
+                      }
                       loading={sending}
                       disabled={!draft.trim()}
                       onClick={send}
@@ -1141,9 +1172,13 @@ export function Inbox() {
                       <Send size={14} />
                       {selected.channel === "whatsapp" && data.integrations.whatsapp
                         ? "إرسال عبر واتساب"
-                        : selected.channel === "email" && data.integrations.emailDirect
-                          ? "إرسال بريد مباشر"
-                          : "حفظ في السجل"}
+                        : selected.channel === "messenger" && client?.messengerPsid
+                          ? "إرسال عبر ماسنجر"
+                          : selected.channel === "instagram" && client?.instagramId
+                            ? "إرسال إنستغرام مباشر"
+                            : selected.channel === "email" && data.integrations.emailDirect
+                              ? "إرسال بريد مباشر"
+                              : "حفظ في السجل"}
                     </Button>
                   </div>
                 </div>

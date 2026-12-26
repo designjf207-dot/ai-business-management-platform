@@ -63,6 +63,10 @@ export async function savePlatformWhatsAppConfig(input: {
   tokenType?: string;
   tokenExpiresAt?: Date | null;
   tokenLastCheckedAt?: Date | null;
+  metaPageId?: string;
+  metaPageName?: string;
+  metaIgId?: string;
+  metaIgUsername?: string;
   sharedEnabled?: boolean;
 }) {
   const existing = await getPlatformWhatsAppRow();
@@ -96,6 +100,22 @@ export async function savePlatformWhatsAppConfig(input: {
       input.tokenLastCheckedAt !== undefined
         ? input.tokenLastCheckedAt
         : existing?.whatsappTokenLastCheckedAt ?? null,
+    metaPageId:
+      input.metaPageId !== undefined
+        ? input.metaPageId.trim()
+        : existing?.metaPageId || "",
+    metaPageName:
+      input.metaPageName !== undefined
+        ? input.metaPageName.trim()
+        : existing?.metaPageName || "",
+    metaIgId:
+      input.metaIgId !== undefined
+        ? input.metaIgId.trim()
+        : existing?.metaIgId || "",
+    metaIgUsername:
+      input.metaIgUsername !== undefined
+        ? input.metaIgUsername.trim()
+        : existing?.metaIgUsername || "",
     sharedEnabled:
       input.sharedEnabled !== undefined
         ? input.sharedEnabled

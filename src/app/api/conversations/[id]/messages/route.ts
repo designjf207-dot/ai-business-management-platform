@@ -7,7 +7,8 @@ import {
   sendWhatsAppTemplate,
   sendWhatsAppText,
 } from "@/lib/whatsapp";
-import { resolveWhatsAppCredentialsForCompany } from "@/lib/platform";
+import { resolveWhatsAppCredentialsForCompany, getPlatformWhatsAppRow } from "@/lib/platform";
+import { sendMetaDirectMessage } from "@/lib/meta-messaging";
 import { isDirectEmailConfigured, sendDirectEmail } from "@/lib/email";
 
 type Context = { params: Promise<{ id: string }> };
@@ -174,6 +175,59 @@ export async function POST(request: Request, context: Context) {
             .where(eq(messages.id, inserted.id))
             .returning()
         )[0];
+      }
+    } else if (
+      (conversation.channel === "messenger" || conversation.channel === "instagram") &&
+      waCreds.accessToken
+    ) {
+      const client = conversation.clientId
+        ? (
+            await db
+              .select()
+              .from(clients)
+              .where(eq(clients.id, conversation.clientId))
+              .limit(1)
+          )[0]
+        : undefined;
+      const recipientId =
+        conversation.channel === "instagram"
+          ? client?.instagramId?.trim() || ""
+          : client?.messengerPsid?.trim() || "";
+      if (recipientId) {
+        const plat = await getPlatformWhatsAppRow();
+        const metaRes = await sendMetaDirectMessage({
+          systemToken: waCreds.accessToken,
+          pageId: plat?.metaPageId || undefined,
+          channel: conversation.channel,
+          recipientId,
+          text: body,
+        });
+        if (metaRes.ok) {
+          delivery = "delivered";
+          record = (
+            await db
+              .update(messages)
+              .set({
+                deliveryStatus: "delivered",
+                externalId: metaRes.messageId,
+                errorMessage: null,
+              })
+              .where(eq(messages.id, inserted.id))
+              .returning()
+          )[0];
+        } else {
+          delivery = "failed";
+          deliveryError = metaRes.error;
+          record = (
+            await db
+              .update(messages)
+              .set({ deliveryStatus: "failed", errorMessage: metaRes.error })
+              .where(eq(messages.id, inserted.id))
+              .returning()
+          )[0];
+        }
+      } else {
+        delivery = "recorded";
       }
     } else if (conversation.channel === "email" && isDirectEmailConfigured()) {
       const client = conversation.clientId
