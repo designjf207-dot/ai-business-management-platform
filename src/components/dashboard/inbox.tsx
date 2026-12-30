@@ -90,6 +90,7 @@ export function Inbox() {
   const [thread, setThread] = useState<ThreadMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [metaSyncing, setMetaSyncing] = useState(false);
   const [draft, setDraft] = useState("");
   const [draftEngine, setDraftEngine] = useState("");
   const [drafting, setDrafting] = useState(false);
@@ -386,6 +387,28 @@ export function Inbox() {
     }
   }
 
+  async function syncMetaConversations() {
+    setMetaSyncing(true);
+    try {
+      const res = await fetch("/api/meta/sync", { method: "POST" });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "تعذرت المزامنة من Meta");
+      await manualSync();
+      notify(
+        json.messagesImported > 0 || json.clientsCreated > 0
+          ? `تمت مزامنة Meta: ${json.messagesImported} رسائل جديدة و${json.clientsCreated} عملاء`
+          : json.warnings?.length
+            ? `تم الفحص (${json.warnings.join(" · ")})`
+            : `تم فحص ${json.threadsFound || 0} محادثة — كل الرسائل محدثة`,
+        json.warnings?.length && !json.messagesImported ? "error" : "success",
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "تعذرت المزامنة من Meta", "error");
+    } finally {
+      setMetaSyncing(false);
+    }
+  }
+
   async function selectItem(item: UnifiedItem) {
     setSelectedKey(item.key);
     setTargetConvOverride("");
@@ -454,6 +477,7 @@ export function Inbox() {
       externalId: null,
       errorMessage: null,
       mediaId: null,
+      mediaUrl: null,
       mediaType: null,
       mediaMime: null,
       mediaFilename: null,
@@ -487,10 +511,12 @@ export function Inbox() {
       setDraftEngine("");
       notify(
         result.delivery === "delivered"
-          ? "تم إرسال الرد عبر واتساب وحفظه"
+          ? `تم إرسال الرد عبر ${channelLabels[selected.channel] || selected.channel} وحفظه ✅`
           : result.delivery === "failed"
-            ? `فشل الإرسال: ${result.deliveryError || "تحقق من إعدادات واتساب"}`
-            : "تم حفظ الرد داخلياً في المحادثة",
+            ? `فشل الإرسال: ${result.deliveryError || "تحقق من إعدادات القناة"}`
+            : result.deliveryError
+              ? `حُفظ داخلياً: ${result.deliveryError}`
+              : "تم حفظ الرد داخلياً في المحادثة",
         result.delivery === "failed" ? "error" : "success",
       );
     } catch (error) {
@@ -599,6 +625,10 @@ export function Inbox() {
                 كل المحادثات
               </button>
             </div>
+            <Button variant="secondary" size="sm" loading={metaSyncing} onClick={syncMetaConversations}>
+              <RefreshCw size={14} className={metaSyncing ? "animate-spin" : ""} />
+              مزامنة Meta
+            </Button>
             <Button variant="secondary" size="sm" loading={syncing} onClick={manualSync}>
               <RefreshCw size={14} />
               تحديث
@@ -805,6 +835,31 @@ export function Inbox() {
                           }`}
                           dir="auto"
                         >
+                          {message.mediaUrl && message.mediaType === "image" && (
+                            <img
+                              src={message.mediaUrl}
+                              alt={message.body}
+                              className="mb-2 max-h-60 w-auto rounded-xl object-cover"
+                            />
+                          )}
+                          {message.mediaUrl && message.mediaType === "video" && (
+                            <video
+                              controls
+                              src={message.mediaUrl}
+                              className="mb-2 max-h-60 rounded-xl"
+                            />
+                          )}
+                          {message.mediaUrl && message.mediaType === "document" && (
+                            <a
+                              href={message.mediaUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="mb-2 inline-flex items-center gap-2 rounded-lg border border-line bg-[#f5f7f3] px-3 py-1.5 text-xs font-semibold text-emerald hover:underline"
+                            >
+                              <FileDown size={14} />
+                              {message.mediaFilename || "فتح المرفق"}
+                            </a>
+                          )}
                           {message.mediaId && message.mediaType === "image" && (
                             <img
                               src={`/api/whatsapp/media/${message.mediaId}`}

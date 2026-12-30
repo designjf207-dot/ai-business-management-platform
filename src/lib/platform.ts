@@ -67,6 +67,7 @@ export async function savePlatformWhatsAppConfig(input: {
   metaPageName?: string;
   metaIgId?: string;
   metaIgUsername?: string;
+  defaultInboundCompanyId?: string | null;
   sharedEnabled?: boolean;
 }) {
   const existing = await getPlatformWhatsAppRow();
@@ -116,6 +117,10 @@ export async function savePlatformWhatsAppConfig(input: {
       input.metaIgUsername !== undefined
         ? input.metaIgUsername.trim()
         : existing?.metaIgUsername || "",
+    defaultInboundCompanyId:
+      input.defaultInboundCompanyId !== undefined
+        ? input.defaultInboundCompanyId
+        : existing?.defaultInboundCompanyId ?? null,
     sharedEnabled:
       input.sharedEnabled !== undefined
         ? input.sharedEnabled

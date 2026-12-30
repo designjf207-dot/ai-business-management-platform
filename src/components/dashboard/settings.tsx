@@ -52,6 +52,7 @@ type MetaPagesReport = {
     pageName: string;
     igId: string;
     igUsername: string;
+    defaultInboundCompanyId?: string;
   };
   pages: Array<{
     id: string;
@@ -117,6 +118,8 @@ export function Settings() {
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [metaPages, setMetaPages] = useState<MetaPagesReport | null>(null);
   const [subscribingPageId, setSubscribingPageId] = useState("");
+  const [routingCompanySaving, setRoutingCompanySaving] = useState(false);
+  const [metaSyncing, setMetaSyncing] = useState(false);
   const [copiedMetaUrl, setCopiedMetaUrl] = useState(false);
   const [profileName, setProfileName] = useState(data.user.name);
   const [profileTitle, setProfileTitle] = useState(data.user.title);
@@ -179,6 +182,43 @@ export function Settings() {
       notify(err instanceof Error ? err.message : "تعذر تفعيل الصفحة", "error");
     } finally {
       setSubscribingPageId("");
+    }
+  }
+
+  async function setInboundDefaultCompany() {
+    setRoutingCompanySaving(true);
+    try {
+      const res = await fetch("/api/meta/channels", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ setAsDefaultInbound: true }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "تعذر تحديث توجيه الرسائل");
+      notify(json.message || "تم التحديث بنجاح");
+      const refreshMeta = await fetch("/api/meta/channels", { cache: "no-store" });
+      if (refreshMeta.ok) setMetaPages((await refreshMeta.json()) as MetaPagesReport);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "تعذر تحديث التوجيه", "error");
+    } finally {
+      setRoutingCompanySaving(false);
+    }
+  }
+
+  async function syncMetaNow() {
+    setMetaSyncing(true);
+    try {
+      const res = await fetch("/api/meta/sync", { method: "POST" });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "تعذرت المزامنة");
+      await Promise.all([refresh("clients"), refresh("conversations")]);
+      notify(
+        `تمت مزامنة Meta: ${json.messagesImported || 0} رسائل جديدة · ${json.clientsCreated || 0} عملاء`,
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "تعذرت المزامنة", "error");
+    } finally {
+      setMetaSyncing(false);
     }
   }
 
@@ -924,6 +964,36 @@ export function Settings() {
                   ستظهر صفحات فيسبوك وحسابات إنستغرام المرتبطة بالرمز الدائم هنا تلقائياً عند توفرها.
                 </p>
               )}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#dce6f5] pt-3">
+                <p className="text-[10.5px] text-[#4e5f76]">
+                  {metaPages?.connected?.defaultInboundCompanyId === data.company.id
+                    ? `✓ جميع رسائل واتساب وماسنجر وإنستغرام الواردة تصل الآن مباشرة إلى «${data.company.name}».`
+                    : `لتوجيه رسائل العملاء الحقيقية (واتساب + ماسنجر + إنستغرام) إلى «${data.company.name}»، فعّل التوجيه أدناه.`}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    loading={metaSyncing}
+                    onClick={syncMetaNow}
+                  >
+                    <RefreshCw size={13} className={metaSyncing ? "animate-spin" : ""} />
+                    مزامنة المحادثات الآن
+                  </Button>
+                  {!data.integrations.isDemo &&
+                    metaPages?.connected?.defaultInboundCompanyId !== data.company.id && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        loading={routingCompanySaving}
+                        onClick={setInboundDefaultCompany}
+                      >
+                        توجيه كل الرسائل إلى «{data.company.name}»
+                      </Button>
+                    )}
+                </div>
+              </div>
             </div>
 
             <div className="mt-4 grid gap-3 sm:grid-cols-2">

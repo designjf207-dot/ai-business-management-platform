@@ -32,6 +32,8 @@ type MetaMessagingEvent = {
     is_echo?: boolean;
     attachments?: Array<{ type?: string; payload?: { url?: string } }>;
   };
+  delivery?: { mids?: string[]; watermark?: number };
+  read?: { watermark?: number };
   postback?: { title?: string; payload?: string };
 };
 
@@ -70,6 +72,15 @@ async function recordEvent(data: {
 }
 
 async function resolveTargetCompany() {
+  const plat = await getPlatformWhatsAppRow();
+  if (plat?.defaultInboundCompanyId) {
+    const [preferred] = await db
+      .select()
+      .from(companies)
+      .where(eq(companies.id, plat.defaultInboundCompanyId))
+      .limit(1);
+    if (preferred) return preferred;
+  }
   const configured = process.env.WHATSAPP_COMPANY_ID?.trim();
   if (configured) {
     const [found] = await db
@@ -166,14 +177,37 @@ export async function POST(request: Request) {
     for (const entry of payload.entry ?? []) {
       const pageId = entry.id || plat?.metaPageId || "";
       for (const ev of entry.messaging ?? []) {
+        // Handle delivery receipts
+        if (ev.delivery?.mids?.length) {
+          for (const dmid of ev.delivery.mids) {
+            await db
+              .update(messages)
+              .set({ deliveryStatus: "delivered", errorMessage: null })
+              .where(eq(messages.externalId, dmid));
+          }
+          continue;
+        }
+        if (ev.read?.watermark) {
+          continue;
+        }
+
         const isEcho = Boolean(ev.message?.is_echo);
         const senderId = isEcho ? ev.recipient?.id?.trim() : ev.sender?.id?.trim();
         const mid = ev.message?.mid?.trim() || null;
+        const firstAtt = ev.message?.attachments?.[0];
+        const mediaUrl = firstAtt?.payload?.url || null;
+        const mediaType = firstAtt?.type || null;
         const text =
           ev.message?.text?.trim() ||
           ev.postback?.title?.trim() ||
-          (ev.message?.attachments?.[0]?.type
-            ? `[مرفق ${channel === "instagram" ? "إنستغرام" : "ماسنجر"}: ${ev.message.attachments[0].type}]`
+          (mediaType
+            ? mediaType === "image"
+              ? `صورة عبر ${channel === "instagram" ? "إنستغرام" : "ماسنجر"}`
+              : mediaType === "audio"
+                ? `رسالة صوتية عبر ${channel === "instagram" ? "إنستغرام" : "ماسنجر"}`
+                : mediaType === "video"
+                  ? `فيديو عبر ${channel === "instagram" ? "إنستغرام" : "ماسنجر"}`
+                  : `[مرفق ${channel === "instagram" ? "إنستغرام" : "ماسنجر"}: ${mediaType}]`
             : "");
 
         if (!senderId || !text) continue;
@@ -200,10 +234,30 @@ export async function POST(request: Request) {
           )
           .limit(1);
 
+        const remoteName = !client && creds.accessToken
+          ? await fetchMetaSenderName(creds.accessToken, pageId, senderId, channel)
+          : null;
+
+        // Secondary match by instagramHandle if client already exists
+        if (!client && channel === "instagram" && remoteName?.startsWith("@")) {
+          const handle = remoteName.slice(1).toLowerCase();
+          const allClients = await db
+            .select()
+            .from(clients)
+            .where(eq(clients.companyId, targetCompany.id));
+          client = allClients.find(
+            (c) => c.instagramHandle?.trim().toLowerCase() === handle,
+          ) as typeof client;
+          if (client) {
+            [client] = await db
+              .update(clients)
+              .set({ instagramId: senderId, lastContactAt: new Date(), updatedAt: new Date() })
+              .where(eq(clients.id, client.id))
+              .returning();
+          }
+        }
+
         if (!client) {
-          const remoteName = creds.accessToken
-            ? await fetchMetaSenderName(creds.accessToken, pageId, senderId, channel)
-            : null;
           const display =
             remoteName ||
             `${channel === "instagram" ? "عميل إنستغرام" : "عميل ماسنجر"} ${senderId.slice(-4)}`;
@@ -219,6 +273,7 @@ export async function POST(request: Request) {
                   ? remoteName.slice(1)
                   : "",
               messengerPsid: channel === "messenger" ? senderId : "",
+              source: channel,
               status: "lead",
               notes: `أُنشئ تلقائياً من رسالة واردة عبر ${channel === "instagram" ? "Instagram DM" : "Facebook Messenger"}.`,
             })
@@ -267,6 +322,8 @@ export async function POST(request: Request) {
           language: /[\u0600-\u06FF]/.test(text) ? "ar" : "en",
           deliveryStatus: isEcho ? "delivered" : "received",
           externalId: mid,
+          mediaUrl,
+          mediaType,
         });
 
         await db

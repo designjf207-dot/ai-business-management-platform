@@ -228,6 +228,10 @@ export async function POST(request: Request, context: Context) {
         }
       } else {
         delivery = "recorded";
+        deliveryError =
+          conversation.channel === "instagram"
+            ? "لم يُحفظ معرّف إنستغرام بعد — اضغط «مزامنة Meta» أو استخدم «نسخ وفتح Instagram DM»."
+            : "لم يُحفظ معرّف ماسنجر بعد — اضغط «مزامنة Meta» أو اطلب من العميل إرسال رسالة للصفحة أولاً.";
       }
     } else if (conversation.channel === "email" && isDirectEmailConfigured()) {
       const client = conversation.clientId
@@ -355,6 +359,13 @@ export async function POST(request: Request, context: Context) {
       .update(conversations)
       .set({ lastMessageAt: new Date(), status: "pending", unreadCount: 0 })
       .where(eq(conversations.id, id));
+    if (conversation.clientId) {
+      await db
+        .update(clients)
+        .set({ lastContactAt: new Date(), updatedAt: new Date() })
+        .where(eq(clients.id, conversation.clientId))
+        .catch(() => undefined);
+    }
     return NextResponse.json(
       { record, delivery, deliveryError },
       { status: retryMessageId ? 200 : 201 },

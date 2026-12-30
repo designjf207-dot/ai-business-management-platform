@@ -268,3 +268,199 @@ export async function sendMetaDirectMessage(params: {
     };
   }
 }
+
+export type MetaSyncedConversation = {
+  channel: "messenger" | "instagram";
+  externalThreadId: string;
+  participantId: string;
+  participantName: string;
+  participantUsername: string;
+  messages: Array<{
+    id: string;
+    body: string;
+    direction: "inbound" | "outbound";
+    senderName: string;
+    createdAt: Date;
+    mediaUrl: string | null;
+    mediaType: string | null;
+  }>;
+};
+
+type GraphConversation = {
+  id?: string;
+  participants?: {
+    data?: Array<{ id?: string; name?: string; username?: string }>;
+  };
+  messages?: {
+    data?: Array<{
+      id?: string;
+      message?: string;
+      created_time?: string;
+      from?: { id?: string; name?: string; username?: string };
+      attachments?: {
+        data?: Array<{
+          mime_type?: string;
+          name?: string;
+          image_data?: { url?: string };
+          video_data?: { url?: string };
+          file_url?: string;
+        }>;
+      };
+    }>;
+  };
+};
+
+export async function fetchMetaConversations(params: {
+  systemToken: string;
+  pageId?: string;
+  igId?: string;
+  limit?: number;
+}): Promise<{
+  ok: boolean;
+  messenger: MetaSyncedConversation[];
+  instagram: MetaSyncedConversation[];
+  warnings: string[];
+}> {
+  const warnings: string[] = [];
+  const messenger: MetaSyncedConversation[] = [];
+  const instagram: MetaSyncedConversation[] = [];
+  const limit = Math.min(25, Math.max(1, params.limit ?? 15));
+
+  try {
+    const accounts = await fetchAccountsRaw(params.systemToken);
+    const page = params.pageId
+      ? accounts.find((a) => a.id === params.pageId)
+      : accounts[0];
+    if (!page?.access_token || !page.id) {
+      return {
+        ok: false,
+        messenger,
+        instagram,
+        warnings: ["لم يُعثر على صفحة فيسبوك مربوطة بالرمز الدائم في Meta."],
+      };
+    }
+
+    const effectiveIgId = params.igId || page.instagram_business_account?.id || "";
+
+    const parseThreads = (
+      rows: GraphConversation[],
+      channel: "messenger" | "instagram",
+      ownIds: Set<string>,
+    ): MetaSyncedConversation[] => {
+      const result: MetaSyncedConversation[] = [];
+      for (const row of rows) {
+        if (!row.id) continue;
+        const participants = row.participants?.data || [];
+        const other = participants.find((p) => p.id && !ownIds.has(p.id));
+        if (!other?.id) continue;
+        const msgsRaw = row.messages?.data || [];
+        const parsedMsgs = msgsRaw
+          .filter((m) => Boolean(m.id))
+          .map((m) => {
+            const isOutbound = Boolean(m.from?.id && ownIds.has(m.from.id));
+            const att = m.attachments?.data?.[0];
+            const mediaUrl =
+              att?.image_data?.url || att?.video_data?.url || att?.file_url || null;
+            const mediaType = att?.image_data?.url
+              ? "image"
+              : att?.video_data?.url
+                ? "video"
+                : att?.file_url
+                  ? "document"
+                  : null;
+            const body =
+              m.message?.trim() ||
+              (mediaType === "image"
+                ? `صورة عبر ${channel === "instagram" ? "إنستغرام" : "ماسنجر"}`
+                : mediaType === "video"
+                  ? `فيديو عبر ${channel === "instagram" ? "إنستغرام" : "ماسنجر"}`
+                  : mediaType === "document"
+                    ? `مرفق: ${att?.name || "ملف"}`
+                    : "");
+            return {
+              id: m.id!,
+              body,
+              direction: (isOutbound ? "outbound" : "inbound") as "inbound" | "outbound",
+              senderName: isOutbound
+                ? page.name || "صفحة Meta"
+                : other.name?.trim() || (other.username ? `@${other.username}` : "عميل"),
+              createdAt: m.created_time ? new Date(m.created_time) : new Date(),
+              mediaUrl,
+              mediaType,
+            };
+          })
+          .filter((m) => Boolean(m.body))
+          .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+
+        if (!parsedMsgs.length) continue;
+        result.push({
+          channel,
+          externalThreadId: row.id,
+          participantId: other.id,
+          participantName:
+            other.name?.trim() ||
+            (other.username ? `@${other.username}` : `${channel === "instagram" ? "عميل إنستغرام" : "عميل ماسنجر"} ${other.id.slice(-4)}`),
+          participantUsername: other.username?.trim() || "",
+          messages: parsedMsgs,
+        });
+      }
+      return result;
+    };
+
+    const fields =
+      "id,participants,messages.limit(20){id,message,created_time,from,attachments{mime_type,name,image_data,video_data,file_url}}";
+
+    // Pull Messenger conversations
+    const msgrRes = await fetch(
+      `https://graph.facebook.com/${WHATSAPP_GRAPH_VERSION}/${page.id}/conversations?platform=messenger&limit=${limit}&fields=${encodeURIComponent(fields)}`,
+      {
+        headers: { Authorization: `Bearer ${page.access_token}` },
+        cache: "no-store",
+        signal: AbortSignal.timeout(15000),
+      },
+    ).catch(() => null);
+
+    if (msgrRes && msgrRes.ok) {
+      const mj = (await msgrRes.json().catch(() => ({}))) as { data?: GraphConversation[] };
+      messenger.push(
+        ...parseThreads(mj.data || [], "messenger", new Set([page.id])),
+      );
+    } else if (msgrRes) {
+      const err = (await msgrRes.json().catch(() => ({}))) as { error?: { message?: string } };
+      warnings.push(`ماسنجر: ${err.error?.message || `HTTP ${msgrRes.status}`}`);
+    }
+
+    // Pull Instagram DM conversations
+    if (effectiveIgId) {
+      const igRes = await fetch(
+        `https://graph.facebook.com/${WHATSAPP_GRAPH_VERSION}/${page.id}/conversations?platform=instagram&limit=${limit}&fields=${encodeURIComponent(fields)}`,
+        {
+          headers: { Authorization: `Bearer ${page.access_token}` },
+          cache: "no-store",
+          signal: AbortSignal.timeout(15000),
+        },
+      ).catch(() => null);
+
+      if (igRes && igRes.ok) {
+        const ij = (await igRes.json().catch(() => ({}))) as { data?: GraphConversation[] };
+        instagram.push(
+          ...parseThreads(ij.data || [], "instagram", new Set([page.id, effectiveIgId])),
+        );
+      } else if (igRes) {
+        const err = (await igRes.json().catch(() => ({}))) as { error?: { message?: string } };
+        warnings.push(`إنستغرام: ${err.error?.message || `HTTP ${igRes.status}`}`);
+      }
+    }
+
+    return { ok: true, messenger, instagram, warnings };
+  } catch (error) {
+    return {
+      ok: false,
+      messenger,
+      instagram,
+      warnings: [
+        error instanceof Error ? error.message : "تعذر جلب محادثات Meta الآن",
+      ],
+    };
+  }
+}

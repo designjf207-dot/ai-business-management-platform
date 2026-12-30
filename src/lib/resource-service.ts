@@ -14,7 +14,8 @@ import {
 } from "@/db/schema";
 import type { ResourceName } from "@/lib/types";
 import { sendWhatsAppText, toAsciiDigits } from "@/lib/whatsapp";
-import { resolveWhatsAppCredentialsForCompany } from "@/lib/platform";
+import { resolveWhatsAppCredentialsForCompany, getPlatformWhatsAppRow } from "@/lib/platform";
+import { sendMetaDirectMessage } from "@/lib/meta-messaging";
 import { isDirectEmailConfigured, sendDirectEmail } from "@/lib/email";
 import { normalizeInstagramHandle } from "@/lib/utils";
 
@@ -130,6 +131,12 @@ export async function createResource(resource: ResourceName, companyId: string, 
         email: text(body.email),
         phone: normalizeClientPhone(body.phone),
         instagramHandle: normalizeInstagramHandle(text(body.instagramHandle)),
+        source: text(body.source, "manual"),
+        tags: Array.isArray(body.tags)
+          ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12)
+          : typeof body.tags === "string"
+            ? body.tags.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 12)
+            : [],
         segment: text(body.segment, "standard"),
         status: text(body.status, "lead"),
         lifetimeValue: money(body.lifetimeValue),
@@ -239,6 +246,40 @@ export async function createResource(resource: ResourceName, companyId: string, 
             errorMessage = "رقم هاتف العميل غير مسجّل.";
             await logActivity(companyId, "message", "فشل إرسال واتساب", errorMessage, false);
           }
+        } else if (
+          (record.channel === "messenger" || record.channel === "instagram") &&
+          waCreds.accessToken &&
+          record.clientId
+        ) {
+          const [client] = await db
+            .select({
+              instagramId: clients.instagramId,
+              messengerPsid: clients.messengerPsid,
+            })
+            .from(clients)
+            .where(and(eq(clients.id, record.clientId), eq(clients.companyId, companyId)))
+            .limit(1);
+          const recipientId =
+            record.channel === "instagram"
+              ? client?.instagramId?.trim() || ""
+              : client?.messengerPsid?.trim() || "";
+          if (recipientId) {
+            const plat = await getPlatformWhatsAppRow();
+            const metaRes = await sendMetaDirectMessage({
+              systemToken: waCreds.accessToken,
+              pageId: plat?.metaPageId || undefined,
+              channel: record.channel,
+              recipientId,
+              text: initialMessage,
+            });
+            if (metaRes.ok) {
+              deliveryStatus = "delivered";
+              externalId = metaRes.messageId;
+            } else {
+              deliveryStatus = "failed";
+              errorMessage = metaRes.error;
+            }
+          }
         } else if (record.channel === "email" && isDirectEmailConfigured() && record.clientId) {
           const [client] = await db
             .select({ email: clients.email, companyName: clients.companyName })
@@ -323,6 +364,16 @@ export async function updateResource(resource: ResourceName, companyId: string, 
         ...(body.phone !== undefined ? { phone: normalizeClientPhone(body.phone) } : {}),
         ...(body.instagramHandle !== undefined
           ? { instagramHandle: normalizeInstagramHandle(text(body.instagramHandle)) }
+          : {}),
+        ...(body.source !== undefined ? { source: text(body.source) } : {}),
+        ...(body.tags !== undefined
+          ? {
+              tags: Array.isArray(body.tags)
+                ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12)
+                : typeof body.tags === "string"
+                  ? body.tags.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 12)
+                  : [],
+            }
           : {}),
         ...(body.segment !== undefined ? { segment: text(body.segment) } : {}),
         ...(body.status !== undefined ? { status: text(body.status) } : {}),

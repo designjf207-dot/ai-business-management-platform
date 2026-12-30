@@ -32,6 +32,7 @@ export async function GET(request: Request) {
         pageName: plat?.metaPageName || "",
         igId: plat?.metaIgId || "",
         igUsername: plat?.metaIgUsername || "",
+        defaultInboundCompanyId: plat?.defaultInboundCompanyId || "",
       },
       pages,
     });
@@ -49,7 +50,22 @@ export async function POST(request: Request) {
         { status: 403 },
       );
     }
-    const body = (await request.json().catch(() => ({}))) as { pageId?: string };
+    const body = (await request.json().catch(() => ({}))) as {
+      pageId?: string;
+      setAsDefaultInbound?: boolean;
+    };
+
+    if (body.setAsDefaultInbound === true && !body.pageId) {
+      await savePlatformWhatsAppConfig({
+        defaultInboundCompanyId: auth.user.companyId,
+      });
+      return NextResponse.json({
+        ok: true,
+        defaultInboundCompanyId: auth.user.companyId,
+        message: `تم تعيين شركة «${auth.company.name}» لاستقبال جميع رسائل واتساب وماسنجر وإنستغرام الواردة افتراضياً ✅`,
+      });
+    }
+
     const pageId = String(body.pageId || "").trim();
     if (!pageId) {
       return NextResponse.json({ error: "معرّف الصفحة مطلوب" }, { status: 400 });

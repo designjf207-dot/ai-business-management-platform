@@ -126,6 +126,7 @@ function InnerForm({ state }: { state: FormState }) {
         <div className="grid gap-4 sm:grid-cols-2"><Field label="اسم جهة الاتصال" name="name" defaultValue={value("name")} required /><Field label="اسم الشركة / النشاط" name="companyName" defaultValue={value("companyName")} required /></div>
         <div className="grid gap-4 sm:grid-cols-2"><Field label="البريد الإلكتروني" name="email" type="email" defaultValue={value("email")} placeholder="client@company.com" /><Field label="حساب إنستغرام (اسم المستخدم أو الرابط)" name="instagramHandle" defaultValue={value("instagramHandle")} placeholder="@username أو instagram.com/username" /></div>
         <div><label className="label" htmlFor="field-phone">رقم التواصل (دولي لواتساب)</label><PhoneInput id="field-phone" name="phone" defaultValue={String(value("phone", ""))} defaultCountryCode={defaultCountryCode} /></div>
+        <div className="grid gap-4 sm:grid-cols-2"><Select label="مصدر العميل" name="source" defaultValue={value("source", "manual")} options={{ manual: "إضافة يدوية", whatsapp: "واتساب", instagram: "إنستغرام", messenger: "ماسنجر", email: "البريد", web: "الموقع", referral: "توصية" }} /><Field label="وسوم ذكية (مفصولة بفاصلة)" name="tags" defaultValue={Array.isArray(value("tags", [])) ? (value("tags", []) as string[]).join(", ") : String(value("tags", ""))} placeholder="مثال: هوية بصرية, عميل متكرر, أولوية" /></div>
         <div className="grid gap-4 sm:grid-cols-3"><Select label="حالة العميل" name="status" defaultValue={value("status", "lead")} options={{ lead: "عميل محتمل", active: "نشط", at_risk: "يحتاج متابعة" }} /><Select label="التصنيف" name="segment" defaultValue={value("segment", "standard")} options={{ standard: "عادي", vip: "مميز" }} /><Field label={`قيمة التعاملات (${currency})`} name="lifetimeValue" type="number" defaultValue={value("lifetimeValue", 0)} /></div>
         <Area label="ملاحظات الحساب" name="notes" defaultValue={value("notes")} placeholder="تفضيلات العميل، الاتفاقات، وما يجب أن يعرفه الفريق..." />
       </>}
@@ -155,6 +156,8 @@ function InnerForm({ state }: { state: FormState }) {
       </>}
 
       {resource === "tasks" && <>
+        <input type="hidden" name="relatedType" value={String(value("relatedType", ""))} />
+        <input type="hidden" name="relatedId" value={String(value("relatedId", ""))} />
         <Field label="عنوان المهمة" name="title" defaultValue={value("title")} required />
         <Area label="التفاصيل" name="description" defaultValue={value("description")} />
         <div className="grid gap-4 sm:grid-cols-2"><Select label="الأولوية" name="priority" defaultValue={value("priority", "normal")} options={{ low: "منخفضة", normal: "عادية", high: "عالية", urgent: "عاجلة" }} /><Select label="الحالة" name="status" defaultValue={value("status", "open")} options={{ open: "مفتوحة", in_progress: "قيد التنفيذ", done: "منجزة" }} /></div>

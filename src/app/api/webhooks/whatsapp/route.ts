@@ -13,7 +13,7 @@ import {
   verifyMetaSignature,
   verifyTokenMatches,
 } from "@/lib/whatsapp";
-import { resolveWhatsAppCredentialsForCompany } from "@/lib/platform";
+import { getPlatformWhatsAppRow, resolveWhatsAppCredentialsForCompany } from "@/lib/platform";
 import { generateConversationDraft } from "@/lib/assistant";
 
 export const dynamic = "force-dynamic";
@@ -200,6 +200,16 @@ async function resolveCompanyForPhoneId(phoneNumberId?: string): Promise<Company
       .where(eq(companies.whatsappPhoneNumberId, phoneNumberId))
       .limit(1);
     if (matched) return matched;
+  }
+
+  const plat = await getPlatformWhatsAppRow();
+  if (plat?.defaultInboundCompanyId) {
+    const [preferred] = await db
+      .select()
+      .from(companies)
+      .where(eq(companies.id, plat.defaultInboundCompanyId))
+      .limit(1);
+    if (preferred) return preferred;
   }
 
   const configured = process.env.WHATSAPP_COMPANY_ID?.trim();
@@ -418,6 +428,7 @@ export async function POST(request: Request) {
                 name: contact?.profile?.name?.trim() || senderIdentifier,
                 companyName: contact?.profile?.name?.trim() || senderIdentifier,
                 phone: displayPhone,
+                source: "whatsapp",
                 status: "lead",
                 notes: "أُنشئ تلقائياً من رسالة واردة عبر واتساب (Meta Cloud API).",
               })
