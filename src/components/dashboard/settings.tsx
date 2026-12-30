@@ -17,16 +17,20 @@ import {
   Link2,
   Mail,
   MessageCircle,
+  Monitor,
+  Moon,
   RefreshCw,
   Save,
   Send,
   ShieldCheck,
   Sparkles,
+  Sun,
   UsersRound,
   Webhook,
   Zap,
 } from "lucide-react";
 import { useWorkspace } from "./workspace-context";
+import { useTheme, type ThemeMode } from "@/components/theme-provider";
 import { Avatar, Badge, Button, Toggle } from "@/components/ui";
 import { SectionHeader } from "./shared";
 import { PhoneInput, countryCodeFromTimezone } from "./phone-input";
@@ -440,20 +444,24 @@ export function Settings() {
   return (
     <div>
       <SectionHeader
+        eyebrow="مركز التحكم والتهيئة"
         title="الإعدادات والربط والباقة"
-        description="ملف الشركة، الفحص الحي لواتساب والذكاء الاصطناعي، وربط رقم واتساب مستقل لشركتك."
+        description="المظهر والوضع الليلي، ملف الشركة، الفحص الحي لقنوات Meta والذكاء الاصطناعي، وإدارة التكاملات."
       />
+
+      {/* Emerald Intelligence Appearance & Theme Card */}
+      <AppearanceCard />
 
       {/* Live Diagnostics Banner */}
       <section className="panel mb-5 p-5 sm:p-6">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-[#edf3eb] text-emerald">
+            <span className="flex size-10 items-center justify-center rounded-xl bg-[var(--success-bg)] text-emerald">
               <Link2 size={19} />
             </span>
             <div>
-              <h3 className="text-sm font-bold">لوحة فحص الاتصال الحي</h3>
-              <p className="mt-0.5 text-xs text-[#859087]">
+              <h3 className="text-sm font-bold text-ink">لوحة فحص الاتصال الحي</h3>
+              <p className="mt-0.5 text-xs text-muted">
                 حالة فعلية مباشرة من خوادم Meta وGemini — وليست مؤشرات شكلية.
               </p>
             </div>
@@ -1303,5 +1311,113 @@ export function Settings() {
         </div>
       </form>
     </div>
+  );
+}
+
+function AppearanceCard() {
+  const { mode, setMode, resolved } = useTheme();
+  const options: Array<{
+    mode: ThemeMode;
+    title: string;
+    description: string;
+    icon: typeof Sun;
+    previewBg: string;
+    previewCard: string;
+    previewBar: string;
+  }> = [
+    {
+      mode: "light",
+      title: "الوضع الفاتح",
+      description: "الافتراضي — خلفيات هادئة وتباين مريح للعمل اليومي",
+      icon: Sun,
+      previewBg: "bg-[#F5F8F6]",
+      previewCard: "bg-white border-[#E4EBE7]",
+      previewBar: "bg-[#103C35]",
+    },
+    {
+      mode: "dark",
+      title: "الوضع الداكن",
+      description: "مريح للعين في الإضاءة الخافتة مع الحفاظ على هوية Emerald",
+      icon: Moon,
+      previewBg: "bg-[#0A1412]",
+      previewCard: "bg-[#111F1C] border-[#213732]",
+      previewBar: "bg-[#0C2A25]",
+    },
+    {
+      mode: "system",
+      title: "تلقائي حسب النظام",
+      description: "يتبع إعدادات جهازك تلقائياً بين الفاتح والداكن",
+      icon: Monitor,
+      previewBg: "bg-gradient-to-l from-[#F5F8F6] via-[#F5F8F6] to-[#0A1412]",
+      previewCard: "bg-surface border-line",
+      previewBar: "bg-[#176B57]",
+    },
+  ];
+
+  return (
+    <section className="panel mb-5 p-5 sm:p-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="flex size-10 items-center justify-center rounded-xl bg-forest text-lime">
+            {resolved === "dark" ? <Moon size={18} /> : <Sun size={18} />}
+          </span>
+          <div>
+            <h3 className="text-sm font-bold text-ink">المظهر ونظام العرض — Emerald Intelligence</h3>
+            <p className="mt-0.5 text-xs text-muted">
+              اختر الوضع المريح لك. يُحفظ اختيارك تلقائياً في متصفحك ويُطبّق فوراً على كل الصفحات.
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-2 rounded-full border border-line bg-[var(--surface-subtle)] px-3 py-1.5 text-[10px] font-semibold text-muted">
+          <span className="size-3 rounded-full bg-[#103C35] ring-1 ring-black/10" title="Deep Emerald #103C35" />
+          <span className="size-3 rounded-full bg-[#176B57] ring-1 ring-black/10" title="Rich Green #176B57" />
+          <span className="size-3 rounded-full bg-[#C8F169] ring-1 ring-black/10" title="Intelligence Lime #C8F169" />
+          <span>الهوية الرسمية</span>
+        </div>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-3">
+        {options.map((opt) => {
+          const active = mode === opt.mode;
+          const Icon = opt.icon;
+          return (
+            <button
+              key={opt.mode}
+              type="button"
+              onClick={() => setMode(opt.mode)}
+              className={`group rounded-2xl border p-4 text-right transition ${
+                active
+                  ? "border-emerald bg-[var(--success-bg)]/60 ring-2 ring-emerald/20"
+                  : "border-line bg-surface hover:border-[var(--line-strong)] hover:bg-[var(--surface-hover)]"
+              }`}
+              aria-pressed={active}
+            >
+              <div className={`mb-3 flex h-14 overflow-hidden rounded-xl border border-line ${opt.previewBg}`}>
+                <div className={`w-5 shrink-0 ${opt.previewBar}`} />
+                <div className="flex flex-1 flex-col justify-center gap-1.5 p-2">
+                  <div className={`h-2 w-2/3 rounded-full border ${opt.previewCard}`} />
+                  <div className="flex gap-1.5">
+                    <div className={`h-4 flex-1 rounded-md border ${opt.previewCard}`} />
+                    <div className="h-4 w-6 rounded-md bg-[#C8F169]" />
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-xs font-bold text-ink">
+                  <Icon size={14} className={active ? "text-emerald" : "text-muted"} />
+                  {opt.title}
+                </span>
+                {active && (
+                  <span className="flex size-5 items-center justify-center rounded-full bg-emerald text-white">
+                    <Check size={11} />
+                  </span>
+                )}
+              </div>
+              <p className="mt-1.5 text-[11px] leading-5 text-muted">{opt.description}</p>
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }

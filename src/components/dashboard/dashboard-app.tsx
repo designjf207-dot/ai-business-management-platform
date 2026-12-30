@@ -20,17 +20,20 @@ import {
   LogOut,
   Menu,
   MessageSquareText,
+  Moon,
   Plus,
   ReceiptText,
   Search,
   Settings2,
   ShoppingBag,
   Sparkles,
+  Sun,
   UsersRound,
   X,
 } from "lucide-react";
 import type { Section } from "@/lib/types";
 import { Avatar, Badge, Button, EmptyState, Modal, StatusBadge } from "@/components/ui";
+import { useTheme } from "@/components/theme-provider";
 import { useWorkspace } from "./workspace-context";
 import { Overview } from "./overview";
 import { Inbox } from "./inbox";
@@ -56,6 +59,7 @@ const navigation: Array<{ key: Section; label: string; icon: typeof LayoutDashbo
 
 export function DashboardApp({ section, children }: { section: Section; children?: ReactNode }) {
   const { data, setData, openForm, setAssistantOpen } = useWorkspace();
+  const { resolved, toggle } = useTheme();
   const router = useRouter();
   const [mobileMenu, setMobileMenu] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -209,14 +213,14 @@ export function DashboardApp({ section, children }: { section: Section; children
 
         <button
           onClick={() => setAssistantOpen(true)}
-          className="w-full rounded-xl bg-lime px-3 py-2.5 text-right text-forest transition hover:bg-[#cfee70]"
+          className="group w-full rounded-xl bg-lime px-3 py-2.5 text-right text-[#103C35] shadow-[0_6px_20px_rgba(200,241,105,0.16)] transition hover:bg-[var(--lime-hover)]"
         >
           <div className="flex items-center gap-2 text-xs font-bold">
             <Bot size={16} />
             اسأل مُدير
-            <Sparkles size={12} className="mr-auto" />
+            <Sparkles size={12} className="mr-auto transition group-hover:rotate-12" />
           </div>
-          <p className="mt-0.5 text-[10px] opacity-70">
+          <p className="mt-0.5 text-[10px] opacity-75">
             لخّص، تابع، وأنشئ مهام بالصوت أو النص
           </p>
         </button>
@@ -268,36 +272,44 @@ export function DashboardApp({ section, children }: { section: Section; children
       </AnimatePresence>
 
       <div className="lg:pr-[244px]">
-        <header className="sticky top-0 z-30 flex h-[64px] items-center gap-3 border-b border-line bg-white/92 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 flex h-[64px] items-center gap-3 border-b border-line bg-surface/92 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
           <button
             onClick={() => setMobileMenu(true)}
-            className="rounded-xl p-2 text-[#69766d] hover:bg-[#edf1ec] lg:hidden"
+            className="rounded-xl p-2 text-muted hover:bg-[var(--surface-subtle)] hover:text-ink lg:hidden"
             aria-label="فتح القائمة"
           >
             <Menu size={20} />
           </button>
           <div className="hidden sm:block">
-            <p className="text-[10px] text-[#909a92]">{data.company.name} /</p>
-            <p className="mt-0.5 text-xs font-bold">{current?.label}</p>
+            <p className="text-[10px] text-muted">{data.company.name} /</p>
+            <p className="mt-0.5 text-xs font-bold text-ink">{current?.label}</p>
           </div>
           <button
             onClick={() => setSearchOpen(true)}
-            className="mr-auto flex h-9 w-9 items-center justify-center rounded-xl border border-line text-[#8b958e] transition hover:bg-[#f5f7f3] sm:w-[250px] sm:justify-start sm:gap-2 sm:px-3 lg:w-[310px]"
+            className="mr-auto flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-surface text-muted transition hover:border-[var(--line-strong)] hover:bg-[var(--surface-subtle)] sm:w-[250px] sm:justify-start sm:gap-2 sm:px-3 lg:w-[310px]"
           >
             <Search size={15} />
             <span className="hidden text-xs sm:inline">ابحث في مساحة العمل...</span>
-            <kbd className="mr-auto hidden rounded-md border border-line bg-[#f5f7f3] px-1.5 py-0.5 text-[9px] text-[#99a29b] lg:inline">
+            <kbd className="mr-auto hidden rounded-md border border-line bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[9px] text-muted lg:inline">
               ⌘ K
             </kbd>
           </button>
           <button
+            onClick={toggle}
+            className="rounded-xl p-2 text-muted transition hover:bg-[var(--surface-subtle)] hover:text-ink"
+            aria-label={resolved === "dark" ? "التبديل إلى الوضع الفاتح" : "التبديل إلى الوضع الداكن"}
+            title={resolved === "dark" ? "الوضع الفاتح" : "الوضع الداكن"}
+          >
+            {resolved === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+          </button>
+          <button
             onClick={() => setNotificationsOpen(true)}
-            className="relative rounded-xl p-2 text-[#748078] transition hover:bg-[#edf1ec] hover:text-ink"
+            className="relative rounded-xl p-2 text-muted transition hover:bg-[var(--surface-subtle)] hover:text-ink"
             aria-label="التنبيهات"
           >
             <Bell size={18} />
             {alertCount > 0 && (
-              <span className="absolute right-0.5 top-0.5 flex size-4 items-center justify-center rounded-full border-2 border-white bg-[#bc5b45] text-[8px] text-white">
+              <span className="absolute right-0.5 top-0.5 flex size-4 items-center justify-center rounded-full border-2 border-surface bg-[#b33b2e] text-[8px] font-bold text-white">
                 {Math.min(alertCount, 9)}
               </span>
             )}
@@ -317,7 +329,7 @@ export function DashboardApp({ section, children }: { section: Section; children
                     aria-label="إغلاق"
                   />
                   <motion.div
-                    className="absolute left-0 top-11 z-50 w-52 rounded-2xl border border-line bg-white p-2 shadow-xl"
+                    className="absolute left-0 top-11 z-50 w-52 rounded-2xl border border-line bg-surface p-2 shadow-[var(--shadow-lg)]"
                     initial={{ opacity: 0, y: -8, scale: 0.97 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, y: -5 }}
@@ -337,9 +349,9 @@ export function DashboardApp({ section, children }: { section: Section; children
                           openForm(item.resource);
                           setCreateOpen(false);
                         }}
-                        className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-right text-xs font-medium hover:bg-[#f0f4ed]"
+                        className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-right text-xs font-medium text-ink transition hover:bg-[var(--surface-subtle)]"
                       >
-                        <item.icon size={15} className="text-[#718176]" />
+                        <item.icon size={15} className="text-emerald" />
                         {item.label}
                       </button>
                     ))}
@@ -445,7 +457,7 @@ export function DashboardApp({ section, children }: { section: Section; children
       <Notifications open={notificationsOpen} onClose={() => setNotificationsOpen(false)} />
       <button
         onClick={() => setAssistantOpen(true)}
-        className="fixed bottom-5 left-5 z-40 flex size-12 items-center justify-center rounded-2xl bg-lime text-forest shadow-lg transition hover:-translate-y-1 hover:shadow-xl lg:hidden"
+        className="fixed bottom-5 left-5 z-40 flex size-12 items-center justify-center rounded-2xl bg-lime text-[#103C35] shadow-[0_8px_24px_rgba(200,241,105,0.28)] transition hover:-translate-y-1 hover:bg-[var(--lime-hover)] lg:hidden"
         aria-label="فتح المساعد"
       >
         <Bot size={22} />
@@ -529,14 +541,14 @@ function GlobalSearch({ open, onClose }: { open: boolean; onClose: () => void })
                   onClose();
                   setQuery("");
                 }}
-                className="flex w-full items-center gap-3 rounded-xl p-3 text-right hover:bg-[#f1f5ee]"
+                className="flex w-full items-center gap-3 rounded-xl p-3 text-right transition hover:bg-[var(--surface-subtle)]"
               >
-                <span className="flex size-9 items-center justify-center rounded-xl bg-[#edf3eb] text-emerald">
+                <span className="flex size-9 items-center justify-center rounded-xl bg-[var(--success-bg)] text-emerald">
                   <result.icon size={16} />
                 </span>
                 <span>
-                  <span className="block text-xs font-bold">{result.title}</span>
-                  <span className="mt-1 block text-[10px] text-[#879189]">{result.subtitle}</span>
+                  <span className="block text-xs font-bold text-ink">{result.title}</span>
+                  <span className="mt-1 block text-[10px] text-muted">{result.subtitle}</span>
                 </span>
               </button>
             ))
@@ -593,14 +605,14 @@ function Notifications({ open, onClose }: { open: boolean; onClose: () => void }
                 key={`${alert.href}-${alert.id}`}
                 href={alert.href}
                 onClick={onClose}
-                className="flex items-center gap-3 rounded-xl border border-line p-3 transition hover:bg-[#f6f8f4]"
+                className="flex items-center gap-3 rounded-xl border border-line bg-surface p-3 transition hover:bg-[var(--surface-hover)]"
               >
-                <span className="flex size-9 items-center justify-center rounded-xl bg-[#fff3e8] text-[#a56c31]">
+                <span className="flex size-9 items-center justify-center rounded-xl bg-[var(--warning-bg)] text-[var(--warning)]">
                   <Bell size={15} />
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs font-bold">{alert.title}</span>
-                  <span className="mt-1 block text-[10px] text-[#859087]">{alert.description}</span>
+                  <span className="block truncate text-xs font-bold text-ink">{alert.title}</span>
+                  <span className="mt-1 block text-[10px] text-muted">{alert.description}</span>
                 </span>
                 <StatusBadge status={alert.status} />
               </Link>
