@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   activities,
@@ -17,6 +17,7 @@ import { sendWhatsAppText, toAsciiDigits } from "@/lib/whatsapp";
 import { resolveWhatsAppCredentialsForCompany, getPlatformWhatsAppRow } from "@/lib/platform";
 import { sendMetaDirectMessage } from "@/lib/meta-messaging";
 import { isDirectEmailConfigured, sendDirectEmail } from "@/lib/email";
+import { nextAtomicDocumentNumber } from "@/lib/counters";
 import { normalizeInstagramHandle } from "@/lib/utils";
 
 function normalizeClientPhone(raw: unknown): string {
@@ -86,22 +87,78 @@ export async function logActivity(
   await db.insert(activities).values({ companyId, type, title, description, isAi, actor });
 }
 
-async function nextDocumentNumber(companyId: string, kind: string) {
+const CLIENT_STATUSES = new Set(["lead", "active", "at_risk", "inactive"]);
+const CLIENT_SEGMENTS = new Set(["standard", "vip"]);
+const ORDER_STATUSES = new Set(["new", "confirmed", "in_progress", "completed", "cancelled"]);
+const INVOICE_STATUSES = new Set(["draft", "sent", "paid", "partially_paid", "overdue", "accepted", "rejected", "cancelled"]);
+const TASK_STATUSES = new Set(["open", "in_progress", "done"]);
+const TASK_PRIORITIES = new Set(["low", "normal", "high", "urgent"]);
+const CONVERSATION_STATUSES = new Set(["open", "pending", "resolved"]);
+const APPOINTMENT_STATUSES = new Set(["scheduled", "completed", "cancelled"]);
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function pickAllowed(value: string, allowed: Set<string>, fallback: string) {
+  return allowed.has(value) ? value : fallback;
+}
+
+async function assertOwnedClient(companyId: string, clientId: string | null): Promise<string | null> {
+  if (!clientId) return null;
+  if (!UUID_RE.test(clientId)) throw new Error("معرّف العميل غير صالح");
+  const [row] = await db
+    .select({ id: clients.id })
+    .from(clients)
+    .where(and(eq(clients.id, clientId), eq(clients.companyId, companyId)))
+    .limit(1);
+  if (!row) throw new Error("العميل المحدد غير موجود داخل شركتك");
+  return row.id;
+}
+
+async function assertOwnedOrder(companyId: string, orderId: string | null): Promise<string | null> {
+  if (!orderId) return null;
+  if (!UUID_RE.test(orderId)) throw new Error("معرّف الطلب غير صالح");
+  const [row] = await db
+    .select({ id: orders.id })
+    .from(orders)
+    .where(and(eq(orders.id, orderId), eq(orders.companyId, companyId)))
+    .limit(1);
+  if (!row) throw new Error("الطلب المحدد غير موجود داخل شركتك");
+  return row.id;
+}
+
+async function maxTrailingNumber(
+  table: typeof orders | typeof invoices,
+  companyId: string,
+  prefix: "ORD-" | "INV-" | "QUO-",
+) {
+  const column = table === orders ? orders.orderNumber : invoices.documentNumber;
   const rows = await db
-    .select({ number: invoices.documentNumber })
-    .from(invoices)
-    .where(eq(invoices.companyId, companyId));
+    .select({ number: column })
+    .from(table)
+    .where(and(eq(table.companyId, companyId), sql`${column} LIKE ${`${prefix}%`}`));
+  return rows.reduce(
+    (max, row) => Math.max(max, Number(row.number.replace(prefix, "")) || 0),
+    0,
+  );
+}
+
+async function nextDocumentNumber(companyId: string, kind: string) {
   const prefix = kind === "quote" ? "QUO-" : "INV-";
-  const highest = rows
-    .filter((row) => row.number.startsWith(prefix))
-    .reduce((max, row) => Math.max(max, Number(row.number.replace(prefix, "")) || 0), 0);
-  return `${prefix}${highest + 1}`;
+  const scope = kind === "quote" ? "QUO" : "INV";
+  const fallbackMax = await maxTrailingNumber(invoices, companyId, prefix);
+  try {
+    return await nextAtomicDocumentNumber(companyId, scope, fallbackMax);
+  } catch {
+    return `${prefix}${fallbackMax + 1}`;
+  }
 }
 
 async function nextOrderNumber(companyId: string) {
-  const rows = await db.select({ number: orders.orderNumber }).from(orders).where(eq(orders.companyId, companyId));
-  const highest = rows.reduce((max, row) => Math.max(max, Number(row.number.replace("ORD-", "")) || 0), 0);
-  return `ORD-${highest + 1}`;
+  const fallbackMax = await maxTrailingNumber(orders, companyId, "ORD-");
+  try {
+    return await nextAtomicDocumentNumber(companyId, "ORD", fallbackMax);
+  } catch {
+    return `ORD-${fallbackMax + 1}`;
+  }
 }
 
 export async function listResource(resource: ResourceName, companyId: string) {
@@ -137,8 +194,8 @@ export async function createResource(resource: ResourceName, companyId: string, 
           : typeof body.tags === "string"
             ? body.tags.split(",").map((t) => t.trim()).filter(Boolean).slice(0, 12)
             : [],
-        segment: text(body.segment, "standard"),
-        status: text(body.status, "lead"),
+        segment: pickAllowed(text(body.segment, "standard"), CLIENT_SEGMENTS, "standard"),
+        status: pickAllowed(text(body.status, "lead"), CLIENT_STATUSES, "lead"),
         lifetimeValue: money(body.lifetimeValue),
         notes: text(body.notes),
         lastContactAt: date(body.lastContactAt, new Date()),
@@ -149,12 +206,13 @@ export async function createResource(resource: ResourceName, companyId: string, 
     case "orders": {
       const orderItems = items(body.items);
       const calculated = orderItems.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+      const clientId = await assertOwnedClient(companyId, text(body.clientId) || null);
       const [record] = await db.insert(orders).values({
         companyId,
-        clientId: text(body.clientId) || null,
+        clientId,
         orderNumber: text(body.orderNumber) || (await nextOrderNumber(companyId)),
         title: required(text(body.title), "عنوان الطلب"),
-        status: text(body.status, "new"),
+        status: pickAllowed(text(body.status, "new"), ORDER_STATUSES, "new"),
         amount: money(body.amount, String(calculated)),
         channel: text(body.channel, "web"),
         dueDate: date(body.dueDate) ?? null,
@@ -178,17 +236,19 @@ export async function createResource(resource: ResourceName, companyId: string, 
       const subtotal = money(body.subtotal, String(calculated));
       const tax = money(body.tax, String(Number(subtotal) * (companyTaxPct / 100)));
       const total = money(body.total, String(Number(subtotal) + Number(tax)));
-      const kind = text(body.kind, "invoice");
+      const kind = text(body.kind, "invoice") === "quote" ? "quote" : "invoice";
       const paidAmount = money(body.paidAmount);
       const dueDate = date(body.dueDate, new Date(Date.now() + 14 * 86400000))!;
-      let status = text(body.status, "draft");
+      const clientId = await assertOwnedClient(companyId, text(body.clientId) || null);
+      const orderId = await assertOwnedOrder(companyId, text(body.orderId) || null);
+      let status = pickAllowed(text(body.status, "draft"), INVOICE_STATUSES, "draft");
       if (kind === "invoice" && Number(paidAmount) >= Number(total) && Number(total) > 0) status = "paid";
       else if (kind === "invoice" && Number(paidAmount) > 0) status = "partially_paid";
-      else if (kind === "invoice" && status !== "draft" && dueDate < new Date()) status = "overdue";
+      else if (kind === "invoice" && status !== "draft" && status !== "cancelled" && dueDate < new Date()) status = "overdue";
       const [record] = await db.insert(invoices).values({
         companyId,
-        clientId: text(body.clientId) || null,
-        orderId: text(body.orderId) || null,
+        clientId,
+        orderId,
         documentNumber: text(body.documentNumber) || (await nextDocumentNumber(companyId, kind)),
         kind,
         status,
@@ -206,15 +266,15 @@ export async function createResource(resource: ResourceName, companyId: string, 
       return record;
     }
     case "conversations": {
-      const clientId = required(text(body.clientId), "العميل");
+      const clientId = await assertOwnedClient(companyId, required(text(body.clientId), "العميل"));
       const channel = text(body.channel, "whatsapp");
       const [record] = await db.insert(conversations).values({
         companyId,
         clientId,
         channel,
         subject: required(text(body.subject), "موضوع المحادثة"),
-        status: text(body.status, "open"),
-        priority: text(body.priority, "normal"),
+        status: pickAllowed(text(body.status, "open"), CONVERSATION_STATUSES, "open"),
+        priority: pickAllowed(text(body.priority, "normal"), TASK_PRIORITIES, "normal"),
         assignee: text(body.assignee, "المساعد الذكي"),
         unreadCount: 0,
       }).returning();
@@ -320,15 +380,16 @@ export async function createResource(resource: ResourceName, companyId: string, 
       const endsAt = date(body.endsAt);
       if (!startsAt || !endsAt) throw new Error("وقت البداية والنهاية مطلوبان");
       if (endsAt <= startsAt) throw new Error("وقت النهاية يجب أن يكون بعد البداية");
+      const clientId = await assertOwnedClient(companyId, text(body.clientId) || null);
       const [record] = await db.insert(appointments).values({
         companyId,
-        clientId: text(body.clientId) || null,
+        clientId,
         title: required(text(body.title), "عنوان الموعد"),
         type: text(body.type, "meeting"),
         startsAt,
         endsAt,
         staffName: required(text(body.staffName), "الموظف المسؤول"),
-        status: text(body.status, "scheduled"),
+        status: pickAllowed(text(body.status, "scheduled"), APPOINTMENT_STATUSES, "scheduled"),
         location: text(body.location, "عن بُعد"),
         notes: text(body.notes),
       }).returning();
@@ -340,8 +401,8 @@ export async function createResource(resource: ResourceName, companyId: string, 
         title: required(text(body.title), "عنوان المهمة"),
         description: text(body.description),
         category: text(body.category, "general"),
-        priority: text(body.priority, "normal"),
-        status: text(body.status, "open"),
+        priority: pickAllowed(text(body.priority, "normal"), TASK_PRIORITIES, "normal"),
+        status: pickAllowed(text(body.status, "open"), TASK_STATUSES, "open"),
         dueAt: date(body.dueAt, new Date(Date.now() + 86400000))!,
         relatedType: text(body.relatedType),
         relatedId: text(body.relatedId) || null,
@@ -375,8 +436,8 @@ export async function updateResource(resource: ResourceName, companyId: string, 
                   : [],
             }
           : {}),
-        ...(body.segment !== undefined ? { segment: text(body.segment) } : {}),
-        ...(body.status !== undefined ? { status: text(body.status) } : {}),
+        ...(body.segment !== undefined ? { segment: pickAllowed(text(body.segment), CLIENT_SEGMENTS, "standard") } : {}),
+        ...(body.status !== undefined ? { status: pickAllowed(text(body.status), CLIENT_STATUSES, "lead") } : {}),
         ...(body.lifetimeValue !== undefined ? { lifetimeValue: money(body.lifetimeValue) } : {}),
         ...(body.notes !== undefined ? { notes: text(body.notes) } : {}),
         ...(body.lastContactAt !== undefined ? { lastContactAt: date(body.lastContactAt, updatedAt) } : {}),
@@ -387,10 +448,11 @@ export async function updateResource(resource: ResourceName, companyId: string, 
     case "orders": {
       const orderItems = body.items !== undefined ? items(body.items) : undefined;
       const calculated = orderItems?.reduce((sum, item) => sum + item.quantity * item.unitPrice, 0);
+      const nextClientId = body.clientId !== undefined ? await assertOwnedClient(companyId, text(body.clientId) || null) : undefined;
       const [record] = await db.update(orders).set({
-        ...(body.clientId !== undefined ? { clientId: text(body.clientId) || null } : {}),
+        ...(nextClientId !== undefined ? { clientId: nextClientId } : {}),
         ...(body.title !== undefined ? { title: required(text(body.title), "عنوان الطلب") } : {}),
-        ...(body.status !== undefined ? { status: text(body.status) } : {}),
+        ...(body.status !== undefined ? { status: pickAllowed(text(body.status), ORDER_STATUSES, "new") } : {}),
         ...(body.amount !== undefined || calculated !== undefined ? { amount: money(body.amount, String(calculated ?? 0)) } : {}),
         ...(body.channel !== undefined ? { channel: text(body.channel) } : {}),
         ...(body.dueDate !== undefined ? { dueDate: date(body.dueDate) ?? null } : {}),
@@ -417,14 +479,16 @@ export async function updateResource(resource: ResourceName, companyId: string, 
       const total = body.total !== undefined ? money(body.total) : body.subtotal !== undefined || body.tax !== undefined || body.items !== undefined ? String(Number(subtotal) + Number(tax) || calculated * (1 + taxFactor)) : current[0].total;
       const paidAmount = body.paidAmount !== undefined ? money(body.paidAmount) : current[0].paidAmount;
       const dueDate = body.dueDate !== undefined ? date(body.dueDate, new Date(current[0].dueDate))! : current[0].dueDate;
-      const kind = body.kind !== undefined ? text(body.kind) : current[0].kind;
-      let status = body.status !== undefined ? text(body.status) : current[0].status;
+      const kind = body.kind !== undefined ? (text(body.kind) === "quote" ? "quote" : "invoice") : current[0].kind;
+      let status = body.status !== undefined ? pickAllowed(text(body.status), INVOICE_STATUSES, current[0].status) : current[0].status;
       if (kind === "invoice" && Number(paidAmount) >= Number(total) && Number(total) > 0) status = "paid";
       else if (kind === "invoice" && Number(paidAmount) > 0) status = "partially_paid";
-      else if (kind === "invoice" && status !== "draft" && dueDate < new Date()) status = "overdue";
+      else if (kind === "invoice" && status !== "draft" && status !== "cancelled" && dueDate < new Date()) status = "overdue";
+      const nextClientId = body.clientId !== undefined ? await assertOwnedClient(companyId, text(body.clientId) || null) : undefined;
+      const nextOrderId = body.orderId !== undefined ? await assertOwnedOrder(companyId, text(body.orderId) || null) : undefined;
       const [record] = await db.update(invoices).set({
-        ...(body.clientId !== undefined ? { clientId: text(body.clientId) || null } : {}),
-        ...(body.orderId !== undefined ? { orderId: text(body.orderId) || null } : {}),
+        ...(nextClientId !== undefined ? { clientId: nextClientId } : {}),
+        ...(nextOrderId !== undefined ? { orderId: nextOrderId } : {}),
         kind,
         ...(current[0].kind === "quote" && kind === "invoice" ? { documentNumber: await nextDocumentNumber(companyId, "invoice") } : {}),
         status,
@@ -443,12 +507,13 @@ export async function updateResource(resource: ResourceName, companyId: string, 
       return record;
     }
     case "conversations": {
+      const nextClientId = body.clientId !== undefined ? await assertOwnedClient(companyId, text(body.clientId) || null) : undefined;
       const [record] = await db.update(conversations).set({
-        ...(body.clientId !== undefined ? { clientId: text(body.clientId) || null } : {}),
+        ...(nextClientId !== undefined ? { clientId: nextClientId } : {}),
         ...(body.channel !== undefined ? { channel: text(body.channel) } : {}),
         ...(body.subject !== undefined ? { subject: required(text(body.subject), "موضوع المحادثة") } : {}),
-        ...(body.status !== undefined ? { status: text(body.status) } : {}),
-        ...(body.priority !== undefined ? { priority: text(body.priority) } : {}),
+        ...(body.status !== undefined ? { status: pickAllowed(text(body.status), CONVERSATION_STATUSES, "open") } : {}),
+        ...(body.priority !== undefined ? { priority: pickAllowed(text(body.priority), TASK_PRIORITIES, "normal") } : {}),
         ...(body.assignee !== undefined ? { assignee: text(body.assignee) } : {}),
         ...(body.unreadCount !== undefined ? { unreadCount: integer(body.unreadCount) } : {}),
       }).where(and(eq(conversations.id, id), eq(conversations.companyId, companyId))).returning();
@@ -460,14 +525,15 @@ export async function updateResource(resource: ResourceName, companyId: string, 
       const startsAt = body.startsAt !== undefined ? date(body.startsAt, new Date(current[0].startsAt))! : new Date(current[0].startsAt);
       const endsAt = body.endsAt !== undefined ? date(body.endsAt, new Date(current[0].endsAt))! : new Date(current[0].endsAt);
       if (endsAt <= startsAt) throw new Error("وقت النهاية يجب أن يكون بعد البداية");
+      const nextClientId = body.clientId !== undefined ? await assertOwnedClient(companyId, text(body.clientId) || null) : undefined;
       const [record] = await db.update(appointments).set({
-        ...(body.clientId !== undefined ? { clientId: text(body.clientId) || null } : {}),
+        ...(nextClientId !== undefined ? { clientId: nextClientId } : {}),
         ...(body.title !== undefined ? { title: required(text(body.title), "عنوان الموعد") } : {}),
         ...(body.type !== undefined ? { type: text(body.type) } : {}),
         ...(startsAt ? { startsAt } : {}),
         ...(endsAt ? { endsAt } : {}),
         ...(body.staffName !== undefined ? { staffName: required(text(body.staffName), "الموظف المسؤول") } : {}),
-        ...(body.status !== undefined ? { status: text(body.status) } : {}),
+        ...(body.status !== undefined ? { status: pickAllowed(text(body.status), APPOINTMENT_STATUSES, "scheduled") } : {}),
         ...(body.location !== undefined ? { location: text(body.location) } : {}),
         ...(body.notes !== undefined ? { notes: text(body.notes) } : {}),
         updatedAt,
@@ -479,8 +545,8 @@ export async function updateResource(resource: ResourceName, companyId: string, 
         ...(body.title !== undefined ? { title: required(text(body.title), "عنوان المهمة") } : {}),
         ...(body.description !== undefined ? { description: text(body.description) } : {}),
         ...(body.category !== undefined ? { category: text(body.category) } : {}),
-        ...(body.priority !== undefined ? { priority: text(body.priority) } : {}),
-        ...(body.status !== undefined ? { status: text(body.status) } : {}),
+        ...(body.priority !== undefined ? { priority: pickAllowed(text(body.priority), TASK_PRIORITIES, "normal") } : {}),
+        ...(body.status !== undefined ? { status: pickAllowed(text(body.status), TASK_STATUSES, "open") } : {}),
         ...(body.dueAt !== undefined ? { dueAt: date(body.dueAt, updatedAt) } : {}),
         ...(body.assignedTo !== undefined ? { assignedTo: text(body.assignedTo) } : {}),
         updatedAt,

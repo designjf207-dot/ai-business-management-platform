@@ -14,7 +14,6 @@ import {
   type Company,
 } from "@/db/schema";
 import { getAuthContext, safeUser } from "@/lib/auth";
-import { runAutomation } from "@/lib/automation";
 import { resolveWhatsAppCredentialsForCompany } from "@/lib/platform";
 import { isDirectEmailConfigured } from "@/lib/email";
 import { computeWhatsAppTokenStatus } from "@/lib/utils";
@@ -46,7 +45,8 @@ export async function getWorkspaceData(): Promise<WorkspaceData | null> {
   const auth = await getAuthContext();
   if (!auth) return null;
   const companyId = auth.user.companyId;
-  await runAutomation(companyId);
+  // P0 Performance: automation runs via Cron (/api/cron/reminders) and manual trigger (/api/automation/run),
+  // never blocking every dashboard page load.
   const [
     clientRows,
     orderRows,
@@ -59,17 +59,18 @@ export async function getWorkspaceData(): Promise<WorkspaceData | null> {
     logRows,
     refreshedCompany,
   ] = await Promise.all([
-    db.select().from(clients).where(eq(clients.companyId, companyId)).orderBy(desc(clients.updatedAt)),
-    db.select().from(orders).where(eq(orders.companyId, companyId)).orderBy(desc(orders.createdAt)),
-    db.select().from(invoices).where(eq(invoices.companyId, companyId)).orderBy(desc(invoices.createdAt)),
-    db.select().from(conversations).where(eq(conversations.companyId, companyId)).orderBy(desc(conversations.lastMessageAt)),
-    db.select({ message: messages }).from(messages).innerJoin(conversations, eq(messages.conversationId, conversations.id)).where(eq(conversations.companyId, companyId)).orderBy(asc(messages.createdAt)),
-    db.select().from(appointments).where(eq(appointments.companyId, companyId)).orderBy(asc(appointments.startsAt)),
-    db.select().from(tasks).where(eq(tasks.companyId, companyId)).orderBy(asc(tasks.dueAt)),
+    db.select().from(clients).where(eq(clients.companyId, companyId)).orderBy(desc(clients.updatedAt)).limit(500),
+    db.select().from(orders).where(eq(orders.companyId, companyId)).orderBy(desc(orders.createdAt)).limit(500),
+    db.select().from(invoices).where(eq(invoices.companyId, companyId)).orderBy(desc(invoices.createdAt)).limit(500),
+    db.select().from(conversations).where(eq(conversations.companyId, companyId)).orderBy(desc(conversations.lastMessageAt)).limit(200),
+    db.select({ message: messages }).from(messages).innerJoin(conversations, eq(messages.conversationId, conversations.id)).where(eq(conversations.companyId, companyId)).orderBy(desc(messages.createdAt)).limit(1000),
+    db.select().from(appointments).where(eq(appointments.companyId, companyId)).orderBy(asc(appointments.startsAt)).limit(500),
+    db.select().from(tasks).where(eq(tasks.companyId, companyId)).orderBy(asc(tasks.dueAt)).limit(500),
     db.select().from(activities).where(eq(activities.companyId, companyId)).orderBy(desc(activities.createdAt)).limit(40),
     db.select().from(assistantLogs).where(eq(assistantLogs.companyId, companyId)).orderBy(desc(assistantLogs.createdAt)).limit(20),
     db.select().from(companies).where(eq(companies.id, companyId)).limit(1),
   ]);
+  const orderedMessages = messageRows.map((row) => row.message).reverse();
 
   const company = refreshedCompany[0] || auth.company;
   const { creds: waCreds, platform: waPlatform } =
@@ -96,7 +97,7 @@ export async function getWorkspaceData(): Promise<WorkspaceData | null> {
     orders: orderRows,
     invoices: invoiceRows,
     conversations: conversationRows,
-    messages: messageRows.map((row) => row.message),
+    messages: orderedMessages,
     appointments: appointmentRows,
     tasks: taskRows,
     activities: activityRows,

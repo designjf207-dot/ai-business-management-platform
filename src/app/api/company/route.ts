@@ -3,6 +3,8 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { companies } from "@/db/schema";
 import { requireAuth } from "@/lib/auth";
+import { writeAuditLog } from "@/lib/audit";
+import { assertPermission, canManagePlatformSettings } from "@/lib/permissions";
 import { DEMO_EMAIL, safeCompany } from "@/lib/workspace";
 import {
   exchangeLongLivedToken,
@@ -16,6 +18,7 @@ import {
 export async function PATCH(request: Request) {
   try {
     const auth = await requireAuth();
+    assertPermission(auth.user.role, "company:manage");
     const body = await request.json();
 
     const taxRateNum =
@@ -168,9 +171,10 @@ export async function PATCH(request: Request) {
 
     const applyToAll = body.applyToAllCompanies === true;
     const isDemo = auth.user.email.toLowerCase() === DEMO_EMAIL;
+    const canApplyPlatform = canManagePlatformSettings(auth.user);
     let appliedPlatformWide = false;
 
-    if (applyToAll && !isDemo && (tokenChanged || secretChanged || appIdChanged || body.whatsappPhoneNumberId !== undefined)) {
+    if (applyToAll && canApplyPlatform && (tokenChanged || secretChanged || appIdChanged || body.whatsappPhoneNumberId !== undefined)) {
       const effectivePhoneId =
         patch.whatsappPhoneNumberId ||
         auth.company.whatsappPhoneNumberId ||
@@ -199,15 +203,32 @@ export async function PATCH(request: Request) {
         .where(eq(companies.id, auth.user.companyId))
         .returning();
       if (updated) record = updated;
+      await writeAuditLog({
+        companyId: auth.user.companyId,
+        actorUserId: auth.user.id,
+        actorName: auth.user.name,
+        entityType: "company",
+        entityId: auth.user.companyId,
+        action: "settings_update",
+        before: safeCompany(auth.company),
+        after: safeCompany(record),
+      });
     }
 
     return NextResponse.json({
       record: safeCompany(record),
       tokenUpgrade,
       appliedPlatformWide,
-      platformBlockedForDemo: applyToAll && isDemo,
+      platformBlockedForDemo: applyToAll && (isDemo || !canApplyPlatform),
     });
-  } catch {
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (message === "UNAUTHORIZED") {
+      return NextResponse.json({ error: "الجلسة منتهية" }, { status: 401 });
+    }
+    if (message === "FORBIDDEN") {
+      return NextResponse.json({ error: "ليس لديك صلاحية تعديل إعدادات الشركة" }, { status: 403 });
+    }
     return NextResponse.json({ error: "تعذر حفظ الإعدادات" }, { status: 500 });
   }
 }

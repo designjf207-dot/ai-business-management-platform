@@ -5,6 +5,7 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -67,14 +68,18 @@ export const users = pgTable(
   (table) => [uniqueIndex("users_email_unique").on(table.email)],
 );
 
-export const sessions = pgTable("sessions", {
-  token: text("token").primaryKey(),
-  userId: uuid("user_id")
-    .notNull()
-    .references(() => users.id, { onDelete: "cascade" }),
-  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const sessions = pgTable(
+  "sessions",
+  {
+    token: text("token").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("sessions_user_idx").on(table.userId)],
+);
 
 export const clients = pgTable(
   "clients",
@@ -100,7 +105,10 @@ export const clients = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("clients_company_idx").on(table.companyId)],
+  (table) => [
+    index("clients_company_idx").on(table.companyId),
+    index("clients_company_status_idx").on(table.companyId, table.status),
+  ],
 );
 
 export const orders = pgTable(
@@ -123,7 +131,11 @@ export const orders = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("orders_company_idx").on(table.companyId)],
+  (table) => [
+    index("orders_company_idx").on(table.companyId),
+    index("orders_company_status_idx").on(table.companyId, table.status),
+    uniqueIndex("orders_company_number_unique").on(table.companyId, table.orderNumber),
+  ],
 );
 
 export const invoices = pgTable(
@@ -152,7 +164,11 @@ export const invoices = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("invoices_company_idx").on(table.companyId)],
+  (table) => [
+    index("invoices_company_idx").on(table.companyId),
+    index("invoices_company_status_due_idx").on(table.companyId, table.status, table.dueDate),
+    uniqueIndex("invoices_company_doc_unique").on(table.companyId, table.documentNumber),
+  ],
 );
 
 export const conversations = pgTable(
@@ -172,7 +188,10 @@ export const conversations = pgTable(
     lastMessageAt: timestamp("last_message_at", { withTimezone: true }).notNull().defaultNow(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("conversations_company_idx").on(table.companyId)],
+  (table) => [
+    index("conversations_company_idx").on(table.companyId),
+    index("conversations_company_last_msg_idx").on(table.companyId, table.lastMessageAt),
+  ],
 );
 
 export const messages = pgTable(
@@ -219,7 +238,10 @@ export const appointments = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("appointments_company_idx").on(table.companyId)],
+  (table) => [
+    index("appointments_company_idx").on(table.companyId),
+    index("appointments_company_starts_idx").on(table.companyId, table.startsAt),
+  ],
 );
 
 export const tasks = pgTable(
@@ -242,7 +264,10 @@ export const tasks = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("tasks_company_idx").on(table.companyId)],
+  (table) => [
+    index("tasks_company_idx").on(table.companyId),
+    index("tasks_company_status_due_idx").on(table.companyId, table.status, table.dueAt),
+  ],
 );
 
 export const activities = pgTable(
@@ -259,22 +284,29 @@ export const activities = pgTable(
     isAi: boolean("is_ai").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (table) => [index("activities_company_idx").on(table.companyId)],
+  (table) => [
+    index("activities_company_idx").on(table.companyId),
+    index("activities_company_created_idx").on(table.companyId, table.createdAt),
+  ],
 );
 
-export const assistantLogs = pgTable("assistant_logs", {
-  id: uuid("id").primaryKey().defaultRandom(),
-  companyId: uuid("company_id")
-    .notNull()
-    .references(() => companies.id, { onDelete: "cascade" }),
-  userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
-  command: text("command").notNull(),
-  response: text("response").notNull(),
-  language: text("language").notNull().default("ar"),
-  intent: text("intent").notNull(),
-  engine: text("engine").notNull().default("local"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+export const assistantLogs = pgTable(
+  "assistant_logs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").references(() => users.id, { onDelete: "set null" }),
+    command: text("command").notNull(),
+    response: text("response").notNull(),
+    language: text("language").notNull().default("ar"),
+    intent: text("intent").notNull(),
+    engine: text("engine").notNull().default("local"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [index("assistant_logs_company_created_idx").on(table.companyId, table.createdAt)],
+);
 
 export const webhookEvents = pgTable(
   "webhook_events",
@@ -315,3 +347,63 @@ export const platformSettings = pgTable("platform_settings", {
 });
 
 export type PlatformSettings = typeof platformSettings.$inferSelect;
+
+/* ═══════════════════════════════════════════════════════════════
+   P0 Foundation Tables: Atomic Counters, Idempotency & Audit Logs
+   ═══════════════════════════════════════════════════════════════ */
+
+export const companyCounters = pgTable(
+  "company_counters",
+  {
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    scope: text("scope").notNull(), // "ORD" | "INV" | "QUO"
+    lastValue: integer("last_value").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [primaryKey({ columns: [table.companyId, table.scope] })],
+);
+
+export const idempotencyKeys = pgTable(
+  "idempotency_keys",
+  {
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    key: text("key").notNull(),
+    resource: text("resource").notNull(),
+    statusCode: integer("status_code").notNull().default(200),
+    responseJson: jsonb("response_json").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.companyId, table.key] }),
+    index("idempotency_expires_idx").on(table.expiresAt),
+  ],
+);
+
+export const auditLogs = pgTable(
+  "audit_logs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    companyId: uuid("company_id")
+      .notNull()
+      .references(() => companies.id, { onDelete: "cascade" }),
+    actorUserId: uuid("actor_user_id").references(() => users.id, { onDelete: "set null" }),
+    actorName: text("actor_name").notNull().default("النظام"),
+    entityType: text("entity_type").notNull(),
+    entityId: text("entity_id").notNull(),
+    action: text("action").notNull(), // create | update | delete | settings_update
+    beforeJson: jsonb("before_json"),
+    afterJson: jsonb("after_json"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("audit_logs_company_created_idx").on(table.companyId, table.createdAt),
+    index("audit_logs_entity_idx").on(table.companyId, table.entityType, table.entityId),
+  ],
+);
+
+export type AuditLog = typeof auditLogs.$inferSelect;

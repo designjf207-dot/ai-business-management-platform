@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireAuth } from "@/lib/auth";
+import { canManagePlatformSettings } from "@/lib/permissions";
 import { DEMO_EMAIL } from "@/lib/workspace";
 import {
   getPlatformWhatsAppRow,
@@ -44,9 +45,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const auth = await requireAuth();
-    if (auth.user.email.toLowerCase() === DEMO_EMAIL) {
+    if (auth.user.email.toLowerCase() === DEMO_EMAIL || !canManagePlatformSettings(auth.user)) {
       return NextResponse.json(
-        { error: "التفعيل العام لقنوات Meta متاح من داخل حساب شركتك فقط (وليس الحساب التجريبي)." },
+        { error: "التفعيل العام لقنوات Meta متاح لمالك المنصة من داخل حساب شركته فقط." },
         { status: 403 },
       );
     }
