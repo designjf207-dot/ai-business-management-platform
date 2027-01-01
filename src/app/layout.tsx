@@ -12,9 +12,56 @@ const ibmPlexArabic = IBM_Plex_Sans_Arabic({
   display: "swap",
 });
 
+const appUrl =
+  process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ||
+  "https://ai-business-management-platform-navy.vercel.app";
+
 export const metadata: Metadata = {
-  title: { default: "مُدير الذكي — منصة إدارة الأعمال والذكاء الاصطناعي", template: "%s | مُدير الذكي" },
-  description: "مركز قيادة ذكي يدير رسائل العملاء والمبيعات والفواتير والمواعيد والأتمتة والتقارير للشركات.",
+  metadataBase: new URL(appUrl),
+  applicationName: "مُدير الذكي",
+  title: {
+    default: "مُدير الذكي — نظام تشغيل الأعمال بالذكاء الاصطناعي",
+    template: "%s | مُدير الذكي",
+  },
+  description:
+    "مركز قيادة ذكي عربي يجمع رسائل العملاء (واتساب، إنستغرام، ماسنجر، بريد) مع المبيعات والفواتير والتحصيل والمواعيد والأتمتة والتحليلات التنبؤية في منصة واحدة.",
+  keywords: [
+    "مُدير الذكي",
+    "Mudeer AI",
+    "إدارة الأعمال بالذكاء الاصطناعي",
+    "CRM عربي",
+    "واتساب بزنس",
+    "نظام فواتير",
+    "صندوق وارد موحد",
+    "أتمتة المبيعات",
+  ],
+  alternates: {
+    canonical: "/",
+  },
+  openGraph: {
+    type: "website",
+    locale: "ar_SA",
+    url: appUrl,
+    siteName: "مُدير الذكي | Mudeer AI",
+    title: "مُدير الذكي — نظام تشغيل الأعمال بالذكاء الاصطناعي",
+    description:
+      "من رسالة العميل إلى عرض السعر والفاتورة والتحصيل ورادار السيولة — في نظام تشغيل عربي واحد مدعوم بالذكاء الاصطناعي.",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "مُدير الذكي | Mudeer AI — AI Business OS",
+    description:
+      "Arabic-first AI Business Operating System uniting WhatsApp, Instagram, Messenger, CRM 360°, Finance, and Predictive Radar.",
+  },
+  appleWebApp: {
+    capable: true,
+    title: "مُدير الذكي",
+    statusBarStyle: "black-translucent",
+  },
+  robots: {
+    index: true,
+    follow: true,
+  },
 };
 
 export const viewport: Viewport = {
