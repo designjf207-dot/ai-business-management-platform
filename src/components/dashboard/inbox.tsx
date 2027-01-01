@@ -27,7 +27,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { useWorkspace, type AnyRecord } from "./workspace-context";
-import { Avatar, Badge, Button, EmptyState, Skeleton, StatusBadge } from "@/components/ui";
+import { Avatar, Badge, Button, EmptyState, Modal, Skeleton, StatusBadge } from "@/components/ui";
 import { ChannelIcon, SectionHeader } from "./shared";
 import { RecordActions } from "./record-actions";
 import {
@@ -68,9 +68,23 @@ type UnifiedItem = {
 };
 
 type WaTemplate = { name: string; language: string; status: string; category: string };
+type ExtractedAction = {
+  kind: "task" | "order" | "invoice";
+  title: string;
+  amount: number;
+  dueDays: number;
+  summary: string;
+  priority: "low" | "normal" | "high" | "urgent";
+  confidence: number;
+  engine: string;
+};
+
+function computeDueIso(dueDays: number): string {
+  return new Date(Date.now() + Math.max(0, dueDays) * 86_400_000).toISOString();
+}
 
 export function Inbox() {
-  const { data, setData, openForm, notify } = useWorkspace();
+  const { data, setData, openForm, save, notify } = useWorkspace();
   const searchParams = useSearchParams();
   const initialClientParam = searchParams.get("client");
 
@@ -99,6 +113,12 @@ export function Inbox() {
   const [tplOpen, setTplOpen] = useState(false);
   const [templates, setTemplates] = useState<WaTemplate[]>([]);
   const [tplLoading, setTplLoading] = useState(false);
+  const [extractingId, setExtractingId] = useState("");
+  const [actionDraft, setActionDraft] = useState<{
+    suggestion: ExtractedAction;
+    clientId: string | null;
+  } | null>(null);
+  const [actionSaving, setActionSaving] = useState(false);
 
   const listItems = useMemo<UnifiedItem[]>(() => {
     const filteredConvs = data.conversations.filter((item) => {
@@ -189,6 +209,97 @@ export function Inbox() {
     (targetConvOverride
       ? activeItem?.allConversations.find((c) => c.id === targetConvOverride)
       : undefined) || pickDefaultReplyConv(activeItem);
+
+  async function extractMessageAction(message: ThreadMessage) {
+    if (!selected) return;
+    setExtractingId(message.id);
+    try {
+      const res = await fetch(`/api/conversations/${selected.id}/extract-action`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ messageBody: message.body }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.suggestion) throw new Error(json.error || "تعذر التحليل");
+      setActionDraft({
+        suggestion: json.suggestion as ExtractedAction,
+        clientId: (json.clientId as string | null) ?? selected.clientId ?? null,
+      });
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "تعذر تحليل الرسالة", "error");
+    } finally {
+      setExtractingId("");
+    }
+  }
+
+  async function commitExtractedAction(kind: "task" | "order" | "invoice") {
+    if (!actionDraft) return;
+    setActionSaving(true);
+    const { suggestion, clientId } = actionDraft;
+    const dueIso = computeDueIso(suggestion.dueDays);
+    try {
+      if (kind === "task") {
+        await save("tasks", {
+          title: suggestion.title,
+          description: suggestion.summary,
+          priority: suggestion.priority,
+          dueAt: dueIso,
+          source: "inbox",
+          ...(clientId ? { relatedType: "client", relatedId: clientId } : {}),
+        });
+      } else if (kind === "order") {
+        await save("orders", {
+          title: suggestion.title,
+          amount: suggestion.amount,
+          channel: selected?.channel || "whatsapp",
+          status: "new",
+          notes: suggestion.summary,
+          ...(clientId ? { clientId } : {}),
+          items: [
+            {
+              description: suggestion.title,
+              quantity: 1,
+              unitPrice: suggestion.amount,
+            },
+          ],
+        });
+      } else {
+        const taxRate = Number(data.company.taxRate ?? 15);
+        const subtotal = suggestion.amount;
+        const tax = Math.round(subtotal * (taxRate / 100) * 100) / 100;
+        await save("invoices", {
+          kind: "invoice",
+          status: "draft",
+          ...(clientId ? { clientId } : {}),
+          subtotal,
+          tax,
+          total: subtotal + tax,
+          paidAmount: 0,
+          dueDate: dueIso,
+          notes: suggestion.summary,
+          items: [
+            {
+              description: suggestion.title,
+              quantity: 1,
+              unitPrice: subtotal,
+            },
+          ],
+        });
+      }
+      setActionDraft(null);
+      notify(
+        kind === "task"
+          ? "تم تحويل الرسالة إلى مهمة"
+          : kind === "order"
+            ? "تم تحويل الرسالة إلى طلب جديد"
+            : "تم إنشاء مسودة فاتورة من الرسالة",
+      );
+    } catch {
+      // toast handled by save
+    } finally {
+      setActionSaving(false);
+    }
+  }
 
   const uniqueChannelConvs = useMemo(() => {
     if (!activeItem) return [] as Conversation[];
@@ -921,6 +1032,18 @@ export function Inbox() {
                           <span>{message.senderName}</span>
                           <span>·</span>
                           <span>{relativeTime(message.createdAt)}</span>
+                          {message.direction === "inbound" && message.body?.trim() && (
+                            <button
+                              type="button"
+                              onClick={() => extractMessageAction(message)}
+                              disabled={extractingId === message.id}
+                              className="inline-flex items-center gap-1 rounded-md border border-emerald/25 bg-[var(--success-bg)] px-1.5 py-0.5 text-[9px] font-bold text-emerald transition hover:opacity-90 disabled:opacity-50"
+                              title="تحويل الرسالة إلى مهمة أو طلب أو مسودة فاتورة"
+                            >
+                              <Sparkles size={9} />
+                              {extractingId === message.id ? "جارٍ التحليل..." : "تحويل لإجراء"}
+                            </button>
+                          )}
                           {message.direction === "outbound" && (
                             <>
                               <CheckCheck size={12} />
@@ -1371,6 +1494,61 @@ export function Inbox() {
           ? "واتساب Cloud API مفعّل: التحديث التلقائي يعمل كل 5 ثوانٍ، وتُعرض أسباب الفشل مع إمكانية إعادة الإرسال فوراً."
           : "الردود تُحفظ في سجل التطبيق. اربط واتساب من صفحة الإعدادات لتفعيل الإرسال والاستقبال المباشر."}
       </p>
+
+      {actionDraft && (
+        <Modal
+          open
+          onClose={() => setActionDraft(null)}
+          title="تحويل رسالة العميل إلى إجراء"
+          description="راجع الاقتراح الذكي ثم اختر السجل الذي ترغب بإنشائه (لا يتم الحفظ إلا بموافقتك)."
+        >
+          <div className="space-y-4 p-5 sm:p-6">
+            <div className="rounded-xl border border-line bg-[var(--surface-subtle)] p-3.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-bold text-ink">{actionDraft.suggestion.title}</span>
+                <Badge tone="green">
+                  ثقة {Math.round(actionDraft.suggestion.confidence * 100)}% ·{" "}
+                  {actionDraft.suggestion.engine === "local" ? "تحليل فوري" : actionDraft.suggestion.engine.toUpperCase()}
+                </Badge>
+              </div>
+              <p className="mt-2 leading-6 text-muted">{actionDraft.suggestion.summary}</p>
+              <div className="mt-2.5 flex flex-wrap gap-3 text-[11px] text-ink">
+                {actionDraft.suggestion.amount > 0 && (
+                  <span>
+                    المبلغ المقترح: <b>{formatMoney(actionDraft.suggestion.amount, data.company.currency)}</b>
+                  </span>
+                )}
+                <span>
+                  الموعد: خلال <b>{actionDraft.suggestion.dueDays}</b> أيام
+                </span>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <Button
+                variant={actionDraft.suggestion.kind === "task" ? "primary" : "secondary"}
+                loading={actionSaving}
+                onClick={() => commitExtractedAction("task")}
+              >
+                إنشاء مهمة
+              </Button>
+              <Button
+                variant={actionDraft.suggestion.kind === "order" ? "primary" : "secondary"}
+                loading={actionSaving}
+                onClick={() => commitExtractedAction("order")}
+              >
+                إنشاء طلب
+              </Button>
+              <Button
+                variant={actionDraft.suggestion.kind === "invoice" ? "lime" : "secondary"}
+                loading={actionSaving}
+                onClick={() => commitExtractedAction("invoice")}
+              >
+                مسودة فاتورة
+              </Button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { useWorkspace } from "./workspace-context";
 import { useTheme, type ThemeMode } from "@/components/theme-provider";
+import { useLocale } from "@/components/locale-provider";
 import { Avatar, Badge, Button, Toggle } from "@/components/ui";
 import { SectionHeader } from "./shared";
 import { PhoneInput, countryCodeFromTimezone } from "./phone-input";
@@ -1347,6 +1348,7 @@ export function Settings() {
 
 function AppearanceCard() {
   const { mode, setMode, resolved } = useTheme();
+  const { locale, setLocale } = useLocale();
   const options: Array<{
     mode: ThemeMode;
     title: string;
@@ -1399,11 +1401,33 @@ function AppearanceCard() {
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 rounded-full border border-line bg-[var(--surface-subtle)] px-3 py-1.5 text-[10px] font-semibold text-muted">
-          <span className="size-3 rounded-full bg-[#103C35] ring-1 ring-black/10" title="Deep Emerald #103C35" />
-          <span className="size-3 rounded-full bg-[#176B57] ring-1 ring-black/10" title="Rich Green #176B57" />
-          <span className="size-3 rounded-full bg-[#C8F169] ring-1 ring-black/10" title="Intelligence Lime #C8F169" />
-          <span>الهوية الرسمية</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-line bg-[var(--surface-subtle)] p-0.5 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => setLocale("ar")}
+              className={`rounded-lg px-2.5 py-1 transition ${
+                locale === "ar" ? "bg-forest text-lime" : "text-muted hover:text-ink"
+              }`}
+            >
+              العربية RTL
+            </button>
+            <button
+              type="button"
+              onClick={() => setLocale("en")}
+              className={`rounded-lg px-2.5 py-1 transition ${
+                locale === "en" ? "bg-forest text-lime" : "text-muted hover:text-ink"
+              }`}
+            >
+              English LTR
+            </button>
+          </div>
+          <div className="flex items-center gap-2 rounded-full border border-line bg-[var(--surface-subtle)] px-3 py-1.5 text-[10px] font-semibold text-muted">
+            <span className="size-3 rounded-full bg-[#103C35] ring-1 ring-black/10" title="Deep Emerald #103C35" />
+            <span className="size-3 rounded-full bg-[#176B57] ring-1 ring-black/10" title="Rich Green #176B57" />
+            <span className="size-3 rounded-full bg-[#C8F169] ring-1 ring-black/10" title="Intelligence Lime #C8F169" />
+            <span>الهوية الرسمية</span>
+          </div>
         </div>
       </div>
 

@@ -11,7 +11,9 @@ import {
   Clock3,
   Copy,
   Download,
+  ExternalLink,
   FileText,
+  Link2,
   ListChecks,
   Mail,
   MessageCircle,
@@ -305,7 +307,9 @@ function InvoiceDetail({
   const [loading, setLoading] = useState(false);
   const [partialAmount, setPartialAmount] = useState("");
   const [qrState, setQrState] = useState<{ payload: string; url: string }>({ payload: "", url: "" });
-  const [copiedKey, setCopiedKey] = useState<"" | "summary" | "qr">("");
+  const [copiedKey, setCopiedKey] = useState<"" | "summary" | "qr" | "share">("");
+  const [shareUrl, setShareUrl] = useState("");
+  const [sharingLink, setSharingLink] = useState(false);
 
   const prefs =
     data.company.preferences && typeof data.company.preferences === "object"
@@ -394,14 +398,35 @@ function InvoiceDetail({
     action({ paidAmount: nextPaid, status: nextPaid >= Number(invoice!.total) ? "paid" : "partially_paid" });
   }
 
-  async function copyText(text: string, key: "summary" | "qr") {
+  async function copyText(text: string, key: "summary" | "qr" | "share") {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
-      notify(key === "qr" ? "تم نسخ رمز ZATCA TLV/Base64" : "تم نسخ ملخص المستند");
+      notify(
+        key === "qr"
+          ? "تم نسخ رمز ZATCA TLV/Base64"
+          : key === "share"
+            ? "تم نسخ رابط الفاتورة العام (صالح 30 يوماً)"
+            : "تم نسخ ملخص المستند",
+      );
       window.setTimeout(() => setCopiedKey(""), 1800);
     } catch {
       notify("تعذر النسخ تلقائياً", "error");
+    }
+  }
+
+  async function generateShareLink() {
+    setSharingLink(true);
+    try {
+      const res = await fetch(`/api/invoices/${invoice!.id}/share`, { method: "POST" });
+      const json = await res.json();
+      if (!res.ok || !json.url) throw new Error(json.error || "تعذر إنشاء الرابط");
+      setShareUrl(json.url);
+      await copyText(json.url, "share");
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "تعذر إنشاء رابط المشاركة", "error");
+    } finally {
+      setSharingLink(false);
     }
   }
 
@@ -618,6 +643,21 @@ function InvoiceDetail({
               {copiedKey === "summary" ? <Check size={14} /> : <Copy size={14} />}
               {copiedKey === "summary" ? "نُسخ" : "نسخ الملخص"}
             </Button>
+            <Button variant="secondary" size="sm" loading={sharingLink} onClick={generateShareLink}>
+              {copiedKey === "share" ? <Check size={14} /> : <Link2 size={14} />}
+              {copiedKey === "share" ? "نُسخ الرابط" : "رابط للعميل"}
+            </Button>
+            {shareUrl && (
+              <a
+                href={shareUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-semibold text-emerald hover:underline"
+              >
+                <ExternalLink size={13} />
+                معاينة
+              </a>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             <Button variant="secondary" onClick={() => window.print()}>

@@ -39,6 +39,7 @@ import {
 import type { Section } from "@/lib/types";
 import { Avatar, Badge, Button, EmptyState, Modal, StatusBadge } from "@/components/ui";
 import { useTheme } from "@/components/theme-provider";
+import { useLocale, type DictKey } from "@/components/locale-provider";
 import { useWorkspace } from "./workspace-context";
 import { Overview } from "./overview";
 import { Inbox } from "./inbox";
@@ -57,11 +58,11 @@ import { AssistantPanel } from "./assistant-panel";
 import { OnboardingModal } from "./onboarding-modal";
 import { formatMoney, relativeTime } from "@/lib/utils";
 
-const navGroups: Array<{ label: string; keys: Section[] }> = [
-  { label: "القيادة واليوم", keys: ["overview", "my-day", "tasks", "calendar"] },
-  { label: "العملاء والمبيعات", keys: ["inbox", "clients", "pipeline", "orders"] },
-  { label: "المال والتقارير", keys: ["billing", "finance", "reports"] },
-  { label: "الذكاء والأتمتة", keys: ["intelligence", "automation", "tools"] },
+const navGroups: Array<{ labelKey: DictKey; keys: Section[] }> = [
+  { labelKey: "groupCommand", keys: ["overview", "my-day", "tasks", "calendar"] },
+  { labelKey: "groupSales", keys: ["inbox", "clients", "pipeline", "orders"] },
+  { labelKey: "groupFinance", keys: ["billing", "finance", "reports"] },
+  { labelKey: "groupAi", keys: ["intelligence", "automation", "tools"] },
 ];
 
 const navigation: Array<{ key: Section; label: string; icon: typeof LayoutDashboard }> = [
@@ -84,6 +85,7 @@ const navigation: Array<{ key: Section; label: string; icon: typeof LayoutDashbo
 export function DashboardApp({ section, children }: { section: Section; children?: ReactNode }) {
   const { data, setData, openForm, setAssistantOpen } = useWorkspace();
   const { resolved, toggle } = useTheme();
+  const { locale, dir, toggleLocale, t } = useLocale();
   const router = useRouter();
   const [mobileMenu, setMobileMenu] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -97,7 +99,8 @@ export function DashboardApp({ section, children }: { section: Section; children
   const unread = data.conversations.reduce((sum, item) => sum + item.unreadCount, 0);
   const urgent = data.tasks.filter((item) => item.status !== "done" && ["urgent", "high"].includes(item.priority)).length;
   const alertCount = unread + urgent;
-  const current = section === "settings" ? { label: "الإعدادات" } : navigation.find((item) => item.key === section);
+  const currentLabel =
+    section === "settings" ? t("nav_settings") : t(`nav_${section}` as DictKey);
 
   // Global Cmd+K / Ctrl+K shortcut for search
   useEffect(() => {
@@ -153,9 +156,9 @@ export function DashboardApp({ section, children }: { section: Section; children
           <span className="flex size-8 items-center justify-center rounded-xl bg-lime text-forest">
             <Sparkles size={16} />
           </span>
-          مُدير
+          {t("brand")}
         </Link>
-        <Badge className="mr-auto bg-white/[.08] px-2 py-0.5 text-[9px] text-white/55">
+        <Badge className={`${dir === "rtl" ? "mr-auto" : "ml-auto"} bg-white/[.08] px-2 py-0.5 text-[9px] text-white/55`}>
           {data.integrations.aiProvider === "gemini" ? "GEMINI" : "PRO"}
         </Badge>
         <button
@@ -183,9 +186,9 @@ export function DashboardApp({ section, children }: { section: Section; children
 
       <nav className="thin-scrollbar flex-1 space-y-3 overflow-y-auto px-3 py-2">
         {navGroups.map((group) => (
-          <div key={group.label} className="space-y-0.5">
+          <div key={group.labelKey} className="space-y-0.5">
             <p className="px-3 pb-1 pt-1 text-[9px] font-bold tracking-wide text-white/35">
-              {group.label}
+              {t(group.labelKey)}
             </p>
             {group.keys
               .map((key) => navigation.find((item) => item.key === key))
@@ -208,9 +211,14 @@ export function DashboardApp({ section, children }: { section: Section; children
                       active ? "bg-white/[.12] text-white" : "text-white/60 hover:bg-white/[.06] hover:text-white"
                     }`}
                   >
-                    {active && <motion.span layoutId="active-nav" className="absolute right-0 h-4 w-[3px] rounded-l-full bg-lime" />}
+                    {active && (
+                      <motion.span
+                        layoutId="active-nav"
+                        className={`absolute h-4 w-[3px] bg-lime ${dir === "rtl" ? "right-0 rounded-l-full" : "left-0 rounded-r-full"}`}
+                      />
+                    )}
                     <Icon size={16} strokeWidth={active ? 2.2 : 1.75} />
-                    <span className="flex-1">{item.label}</span>
+                    <span className="flex-1">{t(`nav_${item.key}` as DictKey)}</span>
                     {count > 0 && (
                       <span
                         className={`min-w-5 rounded-full px-1.5 py-0.5 text-center text-[9px] font-bold ${
@@ -236,7 +244,7 @@ export function DashboardApp({ section, children }: { section: Section; children
           }`}
         >
           <Settings2 size={16} />
-          <span className="flex-1">الإعدادات والربط</span>
+          <span className="flex-1">{t("settings")}</span>
           <span
             className={`size-2 rounded-full ${
               data.integrations.whatsapp ? "bg-lime" : "bg-white/25"
@@ -247,15 +255,15 @@ export function DashboardApp({ section, children }: { section: Section; children
 
         <button
           onClick={() => setAssistantOpen(true)}
-          className="group w-full rounded-xl bg-lime px-3 py-2.5 text-right text-[#103C35] shadow-[0_6px_20px_rgba(200,241,105,0.16)] transition hover:bg-[var(--lime-hover)]"
+          className={`group w-full rounded-xl bg-lime px-3 py-2.5 text-[#103C35] shadow-[0_6px_20px_rgba(200,241,105,0.16)] transition hover:bg-[var(--lime-hover)] ${dir === "rtl" ? "text-right" : "text-left"}`}
         >
           <div className="flex items-center gap-2 text-xs font-bold">
             <Bot size={16} />
-            اسأل مُدير
-            <Sparkles size={12} className="mr-auto transition group-hover:rotate-12" />
+            {t("askMudeer")}
+            <Sparkles size={12} className={`${dir === "rtl" ? "mr-auto" : "ml-auto"} transition group-hover:rotate-12`} />
           </div>
           <p className="mt-0.5 text-[10px] opacity-75">
-            لخّص، تابع، وأنشئ مهام بالصوت أو النص
+            {t("askMudeerSub")}
           </p>
         </button>
 
@@ -281,7 +289,9 @@ export function DashboardApp({ section, children }: { section: Section; children
 
   return (
     <div className="min-h-screen bg-canvas">
-      <aside className="fixed inset-y-0 right-0 z-40 hidden w-[244px] lg:block">{sidebar}</aside>
+      <aside className={`fixed inset-y-0 z-40 hidden w-[244px] lg:block ${dir === "rtl" ? "right-0" : "left-0"}`}>
+        {sidebar}
+      </aside>
       <AnimatePresence>
         {mobileMenu && (
           <>
@@ -293,10 +303,10 @@ export function DashboardApp({ section, children }: { section: Section; children
               onClick={() => setMobileMenu(false)}
             />
             <motion.aside
-              className="fixed inset-y-0 right-0 z-[51] w-[272px] lg:hidden"
-              initial={{ x: "100%" }}
+              className={`fixed inset-y-0 z-[51] w-[272px] lg:hidden ${dir === "rtl" ? "right-0" : "left-0"}`}
+              initial={{ x: dir === "rtl" ? "100%" : "-100%" }}
               animate={{ x: 0 }}
-              exit={{ x: "100%" }}
+              exit={{ x: dir === "rtl" ? "100%" : "-100%" }}
               transition={{ type: "spring", stiffness: 350, damping: 35 }}
             >
               {sidebar}
@@ -305,8 +315,8 @@ export function DashboardApp({ section, children }: { section: Section; children
         )}
       </AnimatePresence>
 
-      <div className="lg:pr-[244px]">
-        <header className="sticky top-0 z-30 flex h-[64px] items-center gap-3 border-b border-line bg-surface/92 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
+      <div className={dir === "rtl" ? "lg:pr-[244px]" : "lg:pl-[244px]"}>
+        <header className="sticky top-0 z-30 flex h-[64px] items-center gap-2.5 border-b border-line bg-surface/92 px-4 backdrop-blur-xl sm:gap-3 sm:px-6 lg:px-8">
           <button
             onClick={() => setMobileMenu(true)}
             className="rounded-xl p-2 text-muted hover:bg-[var(--surface-subtle)] hover:text-ink lg:hidden"
@@ -316,17 +326,26 @@ export function DashboardApp({ section, children }: { section: Section; children
           </button>
           <div className="hidden sm:block">
             <p className="text-[10px] text-muted">{data.company.name} /</p>
-            <p className="mt-0.5 text-xs font-bold text-ink">{current?.label}</p>
+            <p className="mt-0.5 text-xs font-bold text-ink">{currentLabel}</p>
           </div>
           <button
             onClick={() => setSearchOpen(true)}
-            className="mr-auto flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-surface text-muted transition hover:border-[var(--line-strong)] hover:bg-[var(--surface-subtle)] sm:w-[250px] sm:justify-start sm:gap-2 sm:px-3 lg:w-[310px]"
+            className={`${dir === "rtl" ? "mr-auto" : "ml-auto"} flex h-9 w-9 items-center justify-center rounded-xl border border-line bg-surface text-muted transition hover:border-[var(--line-strong)] hover:bg-[var(--surface-subtle)] sm:w-[240px] sm:justify-start sm:gap-2 sm:px-3 lg:w-[290px]`}
           >
             <Search size={15} />
-            <span className="hidden text-xs sm:inline">ابحث في مساحة العمل...</span>
-            <kbd className="mr-auto hidden rounded-md border border-line bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[9px] text-muted lg:inline">
+            <span className="hidden text-xs sm:inline">{t("searchPlaceholder")}</span>
+            <kbd className={`${dir === "rtl" ? "mr-auto" : "ml-auto"} hidden rounded-md border border-line bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[9px] text-muted lg:inline`}>
               ⌘ K
             </kbd>
+          </button>
+          <button
+            onClick={toggleLocale}
+            className="inline-flex h-9 items-center justify-center rounded-xl border border-line bg-surface px-2.5 text-[11px] font-bold text-ink transition hover:bg-[var(--surface-subtle)]"
+            title={t("langTitle")}
+            aria-label={t("langTitle")}
+            data-locale={locale}
+          >
+            {t("langToggle")}
           </button>
           <button
             onClick={toggle}
@@ -339,7 +358,7 @@ export function DashboardApp({ section, children }: { section: Section; children
           <button
             onClick={() => setNotificationsOpen(true)}
             className="relative rounded-xl p-2 text-muted transition hover:bg-[var(--surface-subtle)] hover:text-ink"
-            aria-label="التنبيهات"
+            aria-label={t("notifications")}
           >
             <Bell size={18} />
             {alertCount > 0 && (
@@ -351,7 +370,7 @@ export function DashboardApp({ section, children }: { section: Section; children
           <div className="relative">
             <Button size="sm" onClick={() => setCreateOpen((value) => !value)}>
               <Plus size={15} />
-              <span className="hidden sm:inline">إنشاء</span>
+              <span className="hidden sm:inline">{t("create")}</span>
               <ChevronDown size={12} />
             </Button>
             <AnimatePresence>
