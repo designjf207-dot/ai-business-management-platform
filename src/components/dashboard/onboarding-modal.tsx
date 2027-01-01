@@ -89,7 +89,7 @@ export function OnboardingModal() {
             <div key={n} className="flex flex-1 items-center gap-2">
               <span
                 className={`flex size-7 items-center justify-center rounded-full text-xs font-bold ${
-                  step >= n ? "bg-forest text-lime" : "bg-[#edf1ec] text-[#8a948c]"
+                  step >= n ? "bg-forest text-lime" : "bg-[var(--surface-subtle)] text-muted"
                 }`}
               >
                 {step > n ? <CheckCircle2 size={14} /> : n}
@@ -211,7 +211,7 @@ export function OnboardingModal() {
                 </span>
                 <div>
                   <p className="text-xs font-bold">ربط واتساب الآن</p>
-                  <p className="mt-1 text-[10px] text-[#7f8a82]">إعداد رقمك واختبار الإرسال</p>
+                  <p className="mt-1 text-[10px] text-muted">إعداد رقمك واختبار الإرسال</p>
                 </div>
               </Link>
               <button
@@ -223,7 +223,7 @@ export function OnboardingModal() {
                 </span>
                 <div>
                   <p className="text-xs font-bold">دخول لوحة التحكم</p>
-                  <p className="mt-1 text-[10px] text-[#7f8a82]">ابدأ بإدارة عملائك وطلباتك</p>
+                  <p className="mt-1 text-[10px] text-muted">ابدأ بإدارة عملائك وطلباتك</p>
                 </div>
               </button>
             </div>

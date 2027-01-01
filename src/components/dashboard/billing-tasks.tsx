@@ -380,7 +380,7 @@ function InvoiceDetail({
     invoice.kind === "invoice"
       ? `• المدفوع: ${formatMoney(invoice.paidAmount, data.company.currency)}\n• المتبقي: ${formatMoney(balance, data.company.currency)}\n• تاريخ الاستحقاق: ${formatDate(invoice.dueDate)}`
       : `• صالح حتى: ${formatDate(invoice.dueDate)}`
-  }${showBranding ? "\n\n— صادرة عبر مُدير الذكي" : "\nشكراً لتعاملكم معنا."}`;
+  }${shareUrl ? `\n• عرض المستند مباشرة: ${shareUrl}` : ""}${showBranding ? "\n\n— صادرة عبر مُدير الذكي" : "\nشكراً لتعاملكم معنا."}`;
   const waShareUrl = whatsappWebUrl(client?.phone, shareText);
   const emailShareUrl = gmailComposeUrl(
     client?.email,

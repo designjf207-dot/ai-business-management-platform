@@ -251,7 +251,12 @@ export default async function PublicDocumentPage({
           </div>
         )}
 
-        <PublicDocActions whatsappUrl={waUrl} />
+        <PublicDocActions
+          whatsappUrl={waUrl}
+          acceptToken={token}
+          initialStatus={invoice.status}
+          isQuote={invoice.kind === "quote"}
+        />
 
         {showBranding && (
           <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-dashed border-line pt-4 text-[10px] text-muted">

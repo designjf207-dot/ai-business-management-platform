@@ -161,7 +161,7 @@ export function ClientProfile({ clientId }: { clientId: string }) {
         title: `مهمة: ${t.title}`,
         subtitle: `${t.assignedTo} · ${t.description}`,
         meta: t.status === "done" ? "منجزة" : "مفتوحة",
-        tone: t.status === "done" ? "bg-[#edf3eb] text-emerald" : "bg-[#fff2ee] text-[#a54635]",
+        tone: t.status === "done" ? "bg-[var(--success-bg)] text-emerald" : "bg-[#fff2ee] text-[#a54635]",
       })),
     ];
     return entries.sort((a, b) => b.at.getTime() - a.at.getTime());
@@ -385,7 +385,7 @@ export function ClientProfile({ clientId }: { clientId: string }) {
                   className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
                     client.segment === "vip"
                       ? "border-[#e6c16c] bg-[#fff5db] text-[#9a6b14]"
-                      : "border-line bg-white text-[#8a948c] hover:text-[#9a6b14]"
+                      : "border-line bg-white text-muted hover:text-[#9a6b14]"
                   }`}
                 >
                   <Star size={11} className={client.segment === "vip" ? "fill-current" : ""} />
@@ -398,7 +398,7 @@ export function ClientProfile({ clientId }: { clientId: string }) {
 
               {/* Inline Smart Tags */}
               <div className="mt-3 flex flex-wrap items-center gap-1.5">
-                <Tag size={12} className="text-[#8a948c]" />
+                <Tag size={12} className="text-muted" />
                 {tags.map((tag) => (
                   <span
                     key={tag}
@@ -505,7 +505,7 @@ export function ClientProfile({ clientId }: { clientId: string }) {
 
         {/* 4-Channel Readiness Matrix */}
         <div className="mt-4 grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-[#fafcf9] p-3 text-xs">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-[var(--surface-subtle)] p-3 text-xs">
             <div className="min-w-0">
               <p className="flex items-center gap-1.5 font-bold text-emerald">
                 <MessageCircle size={13} />
@@ -532,7 +532,7 @@ export function ClientProfile({ clientId }: { clientId: string }) {
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-[#fafcf9] p-3 text-xs">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-[var(--surface-subtle)] p-3 text-xs">
             <div className="min-w-0">
               <p className="flex items-center gap-1.5 font-bold text-[#9c3262]">
                 <Camera size={13} />
@@ -553,7 +553,7 @@ export function ClientProfile({ clientId }: { clientId: string }) {
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-[#fafcf9] p-3 text-xs">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-[var(--surface-subtle)] p-3 text-xs">
             <div className="min-w-0">
               <p className="flex items-center gap-1.5 font-bold text-[#0866ff]">
                 <MessageCircle size={13} />
@@ -572,7 +572,7 @@ export function ClientProfile({ clientId }: { clientId: string }) {
             )}
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-[#fafcf9] p-3 text-xs">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-line bg-[var(--surface-subtle)] p-3 text-xs">
             <div className="min-w-0">
               <p className="flex items-center gap-1.5 font-bold text-[#2b5485]">
                 <Mail size={13} />
@@ -650,14 +650,14 @@ export function ClientProfile({ clientId }: { clientId: string }) {
           timeline.length ? (
             <div className="space-y-3">
               {timeline.slice(0, 35).map((entry) => (
-                <div key={entry.id} className="flex items-start gap-3 rounded-xl border border-line bg-[#fafcf9] p-3.5">
+                <div key={entry.id} className="flex items-start gap-3 rounded-xl border border-line bg-[var(--surface-subtle)] p-3.5">
                   <span className={`flex size-8 shrink-0 items-center justify-center rounded-xl ${entry.tone}`}>
                     {entry.kind === "message" ? <MessageCircle size={14} /> : entry.kind === "order" ? <ShoppingBag size={14} /> : entry.kind === "invoice" ? <ReceiptText size={14} /> : entry.kind === "appointment" ? <CalendarDays size={14} /> : <ListChecks size={14} />}
                   </span>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-xs font-bold text-ink">{entry.title}</p>
-                      <span className="text-[10px] text-[#8d968f]">{relativeTime(entry.at)}</span>
+                      <span className="text-[10px] text-muted">{relativeTime(entry.at)}</span>
                     </div>
                     <p className="mt-1 line-clamp-2 text-[11px] leading-5 text-[#616f66]" dir="auto">
                       {entry.subtitle}
@@ -764,7 +764,7 @@ export function ClientProfile({ clientId }: { clientId: string }) {
               {orders.map((order) => (
                 <div key={order.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
                   <div className="flex items-center gap-3">
-                    <span className="flex size-9 items-center justify-center rounded-xl bg-[#edf3eb] text-emerald">
+                    <span className="flex size-9 items-center justify-center rounded-xl bg-[var(--success-bg)] text-emerald">
                       <ChannelIcon channel={order.channel} size={15} />
                     </span>
                     <div>
@@ -849,7 +849,7 @@ export function ClientProfile({ clientId }: { clientId: string }) {
                       </button>
                       <div>
                         <p className={`text-xs font-bold ${t.status === "done" ? "line-through opacity-60" : ""}`}>{t.title}</p>
-                        <p className="text-[10px] text-[#8a948c]">{t.assignedTo} · {formatDate(t.dueAt, "ar-SA", true)}</p>
+                        <p className="text-[10px] text-muted">{t.assignedTo} · {formatDate(t.dueAt, "ar-SA", true)}</p>
                       </div>
                     </div>
                     <StatusBadge status={t.priority} />
@@ -901,7 +901,7 @@ export function ClientProfile({ clientId }: { clientId: string }) {
               placeholder="اكتب تفضيلات العميل، شروط التعاقد، أو أي ملاحظات تهم الفريق..."
             />
             <div className="flex items-center justify-between">
-              <span className="text-[11px] text-[#8a948c]">
+              <span className="text-[11px] text-muted">
                 {noteDraft !== null && noteDraft !== (client.notes || "") ? "توجد تعديلات غير محفوظة" : "محفوظ ومزامن"}
               </span>
               <Button size="sm" loading={savingNote} disabled={noteDraft === null || noteDraft === (client.notes || "")} onClick={saveInlineNote}>

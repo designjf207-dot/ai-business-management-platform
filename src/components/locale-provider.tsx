@@ -37,6 +37,10 @@ const dict = {
     nav_automation: "الأتمتة والوكلاء",
     nav_tools: "الأدوات والفريق",
     nav_settings: "الإعدادات",
+    reportsTitle: "تقارير أداء الشركة",
+    reportsDesc: "كل رقم هنا محسوب من الطلبات والفواتير المحفوظة. غيّر الفترة أو صدّر التفاصيل للمحاسبة.",
+    printPdf: "طباعة / PDF",
+    exportCsv: "تصدير CSV",
   },
   en: {
     brand: "Mudeer",
@@ -68,6 +72,10 @@ const dict = {
     nav_automation: "Automation & Agents",
     nav_tools: "Tools & Team",
     nav_settings: "Settings",
+    reportsTitle: "Business Performance Reports",
+    reportsDesc: "Every figure is calculated live from saved orders and invoices. Switch range or export for accounting.",
+    printPdf: "Print / PDF",
+    exportCsv: "Export CSV",
   },
 } as const;
 

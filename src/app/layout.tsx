@@ -4,6 +4,7 @@ import { IBM_Plex_Sans_Arabic } from "next/font/google";
 import { MotionConfig } from "motion/react";
 import { ThemeProvider } from "@/components/theme-provider";
 import { LocaleProvider } from "@/components/locale-provider";
+import { PwaRuntime } from "@/components/pwa-runtime";
 import "./globals.css";
 
 const ibmPlexArabic = IBM_Plex_Sans_Arabic({
@@ -86,6 +87,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <ThemeProvider>
           <LocaleProvider>
             <MotionConfig reducedMotion="user">{children}</MotionConfig>
+            <PwaRuntime />
           </LocaleProvider>
         </ThemeProvider>
       </body>

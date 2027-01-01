@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { useRouter } from "next/navigation";
 import {
   AlertTriangle,
   Bot,
@@ -97,6 +98,7 @@ type HealthReport = {
 };
 
 export function Settings() {
+  const router = useRouter();
   const { data, setData, refresh, notify } = useWorkspace();
   const [autoReminders, setAutoReminders] = useState(data.company.autoReminders);
   const [autoReplies, setAutoReplies] = useState(data.company.autoReplies);
@@ -480,7 +482,7 @@ export function Settings() {
         </div>
 
         <div className="grid gap-3 md:grid-cols-3">
-          <div className="rounded-2xl border border-line bg-[#fafcf9] p-4">
+          <div className="rounded-2xl border border-line bg-[var(--surface-subtle)] p-4">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-2 text-xs font-bold">
                 <MessageCircle size={15} className="text-emerald" />
@@ -507,7 +509,7 @@ export function Settings() {
               )}
             </p>
             {health?.whatsapp.configured && (
-              <p className="mt-1.5 text-[10px] text-[#7f8a82]">
+              <p className="mt-1.5 text-[10px] text-muted">
                 {health.whatsapp.tokenIsPermanent ? (
                   <span className="inline-flex items-center gap-1 font-semibold text-emerald">
                     <CheckCircle2 size={11} />
@@ -532,7 +534,7 @@ export function Settings() {
             )}
           </div>
 
-          <div className="rounded-2xl border border-line bg-[#fafcf9] p-4">
+          <div className="rounded-2xl border border-line bg-[var(--surface-subtle)] p-4">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-2 text-xs font-bold">
                 <Sparkles size={15} className="text-emerald" />
@@ -543,12 +545,12 @@ export function Settings() {
               </Badge>
             </div>
             <p className="mt-2.5 text-xs font-medium text-[#5e6b62]">{aiLabel}</p>
-            <p className="mt-1.5 text-[10px] text-[#7f8a82]">
+            <p className="mt-1.5 text-[10px] text-muted">
               يدعم الردود الحرة، مسودات صندوق الوارد، وتحويل الصوت لنص.
             </p>
           </div>
 
-          <div className="rounded-2xl border border-line bg-[#fafcf9] p-4">
+          <div className="rounded-2xl border border-line bg-[var(--surface-subtle)] p-4">
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-2 text-xs font-bold">
                 <ShieldCheck size={15} className="text-emerald" />
@@ -568,7 +570,7 @@ export function Settings() {
                     : "مهام داخلية فقط"}
               </b>
             </p>
-            <p className="mt-1.5 text-[10px] text-[#7f8a82]">
+            <p className="mt-1.5 text-[10px] text-muted">
               Cron مجدول يومياً عبر Vercel (`/api/cron/reminders`).
             </p>
           </div>
@@ -625,7 +627,7 @@ export function Settings() {
         )}
 
         {/* Live Inbound Webhook Log */}
-        <div className="mt-4 rounded-2xl border border-line bg-[#fafcf9] p-4">
+        <div className="mt-4 rounded-2xl border border-line bg-[var(--surface-subtle)] p-4">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <p className="flex items-center gap-2 text-xs font-bold text-ink">
               <Webhook size={14} className="text-emerald" />
@@ -650,7 +652,7 @@ export function Settings() {
                     <Badge tone={ev.httpStatus >= 200 && ev.httpStatus < 300 ? "green" : "red"}>
                       {ev.method} {ev.httpStatus}
                     </Badge>
-                    <span className="text-[10px] text-[#929c94]">{relativeTime(ev.createdAt)}</span>
+                    <span className="text-[10px] text-muted">{relativeTime(ev.createdAt)}</span>
                   </div>
                 </div>
               ))}
@@ -683,12 +685,12 @@ export function Settings() {
         <div className="space-y-5">
           <section className="panel p-5 sm:p-6">
             <div className="mb-5 flex items-center gap-3">
-              <span className="flex size-10 items-center justify-center rounded-xl bg-[#edf3eb] text-emerald">
+              <span className="flex size-10 items-center justify-center rounded-xl bg-[var(--success-bg)] text-emerald">
                 <Building2 size={19} />
               </span>
               <div>
                 <h3 className="text-sm font-bold">ملف الشركة</h3>
-                <p className="mt-1 text-xs text-[#859087]">تظهر في المستندات والفواتير وردود المساعد الذكي.</p>
+                <p className="mt-1 text-xs text-muted">تظهر في المستندات والفواتير وردود المساعد الذكي.</p>
               </div>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -787,7 +789,7 @@ export function Settings() {
                 </span>
                 <div>
                   <h3 className="text-sm font-bold">إعداد واتساب الخاص بشركتك (SaaS)</h3>
-                  <p className="mt-1 text-xs text-[#859087]">
+                  <p className="mt-1 text-xs text-muted">
                     يمكن لكل شركة ربط رقم Meta WhatsApp Business مستقل هنا بأمان.
                   </p>
                 </div>
@@ -1037,7 +1039,7 @@ export function Settings() {
             </div>
 
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-line bg-[#fafcf9] p-3 text-[11px]">
+              <div className="rounded-xl border border-line bg-[var(--surface-subtle)] p-3 text-[11px]">
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 font-bold text-[#2b5485]">
                     <Mail size={14} />
@@ -1053,7 +1055,7 @@ export function Settings() {
                     : "جاهز فوراً بدون إعداد: زر «حفظ وفتح Gmail» وتطبيق البريد يملآن الرسالة والموضوع تلقائياً. وللإرسال المباشر من الخادم أضف RESEND_API_KEY."}
                 </p>
               </div>
-              <div className="rounded-xl border border-line bg-[#fafcf9] p-3 text-[11px]">
+              <div className="rounded-xl border border-line bg-[var(--surface-subtle)] p-3 text-[11px]">
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 font-bold text-[#9c3262]">
                     <Camera size={14} />
@@ -1090,12 +1092,12 @@ export function Settings() {
           <section className="panel p-5 sm:p-6">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <span className="flex size-10 items-center justify-center rounded-xl bg-[#edf3eb] text-emerald">
+                <span className="flex size-10 items-center justify-center rounded-xl bg-[var(--success-bg)] text-emerald">
                   <Bot size={19} />
                 </span>
                 <div>
                   <h3 className="text-sm font-bold">مركز الأتمتة الذكية الكاملة</h3>
-                  <p className="mt-1 text-xs text-[#859087]">تشغيل تلقائي يومي وعند فتح اللوحة — مع إمكانية التشغيل الفوري بضغطة زر.</p>
+                  <p className="mt-1 text-xs text-muted">تشغيل تلقائي يومي وعند فتح اللوحة — مع إمكانية التشغيل الفوري بضغطة زر.</p>
                 </div>
               </div>
               <Button
@@ -1148,7 +1150,7 @@ export function Settings() {
             <button
               type="button"
               onClick={() => setIntegrationOpen((value) => !value)}
-              className="mt-3 flex w-full items-center justify-between rounded-xl border border-line px-4 py-3 text-right text-xs font-semibold hover:bg-[#fafbf9]"
+              className="mt-3 flex w-full items-center justify-between rounded-xl border border-line px-4 py-3 text-right text-xs font-semibold hover:bg-[var(--surface-subtle)]"
             >
               <span className="flex items-center gap-2">
                 <Webhook size={15} />
@@ -1157,7 +1159,7 @@ export function Settings() {
               <ChevronDown size={15} className={`transition ${integrationOpen ? "rotate-180" : ""}`} />
             </button>
             {integrationOpen && (
-              <div className="mt-3 rounded-xl bg-[#f5f7f3] p-4 text-xs leading-6 text-[#69766d]">
+              <div className="mt-3 rounded-xl bg-[var(--surface-subtle)] p-4 text-xs leading-6 text-[#69766d]">
                 <p>
                   الذكاء الاصطناعي يدعم بالترتيب: <code className="rounded bg-white px-1 ltr">GEMINI_API_KEY</code>، ثم{" "}
                   <code className="rounded bg-white px-1 ltr">OPENROUTER_API_KEY</code>، ثم{" "}
@@ -1286,6 +1288,25 @@ export function Settings() {
                 <Save size={14} />
                 حفظ بيانات الحساب
               </Button>
+              {!data.integrations.isDemo && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (!window.confirm("سيتم تسجيل الخروج من هذا الجهاز وكل الأجهزة الأخرى. متابعة؟")) return;
+                    const res = await fetch("/api/auth/logout-all", { method: "POST" });
+                    const json = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                      notify(json.error || "تعذر إنهاء الجلسات", "error");
+                      return;
+                    }
+                    router.replace("/login");
+                    router.refresh();
+                  }}
+                  className="w-full rounded-xl border border-line bg-[var(--surface-subtle)] px-3 py-2 text-[11px] font-semibold text-[var(--danger)] transition hover:bg-[var(--danger-bg)]"
+                >
+                  تسجيل الخروج من جميع الأجهزة
+                </button>
+              )}
             </div>
           </section>
 
@@ -1299,7 +1320,7 @@ export function Settings() {
                 <Avatar name={data.user.name} />
                 <div className="flex-1">
                   <p className="text-xs font-semibold">{data.user.name}</p>
-                  <p className="mt-0.5 text-[10px] text-[#8a958d]">{data.user.title}</p>
+                  <p className="mt-0.5 text-[10px] text-muted">{data.user.title}</p>
                 </div>
                 <Badge tone="green">مالك</Badge>
               </div>
@@ -1311,7 +1332,7 @@ export function Settings() {
                     <Avatar name={name} />
                     <div className="flex-1">
                       <p className="text-xs font-semibold">{name}</p>
-                      <p className="mt-0.5 text-[10px] text-[#8a958d]">
+                      <p className="mt-0.5 text-[10px] text-muted">
                         {data.appointments.filter((item) => item.staffName === name).length} مواعيد ·{" "}
                         {data.orders.filter((item) => item.assignedTo === name).length} طلبات
                       </p>
@@ -1322,11 +1343,58 @@ export function Settings() {
           </section>
 
           <section className="panel p-5">
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles size={17} className="text-emerald" />
+                <h3 className="text-sm font-bold text-ink">الباقة ومقياس الاستهلاك</h3>
+              </div>
+              <Badge tone="green">
+                {data.company.plan === "growth" ? "Growth" : data.company.plan === "pro" ? "Pro" : "Starter"}
+              </Badge>
+            </div>
+            <div className="space-y-3 text-xs">
+              {[
+                {
+                  label: "رصيد الذكاء الاصطناعي المتبقي",
+                  used: Math.max(0, data.company.aiMonthlyLimit - data.company.aiCredits),
+                  limit: data.company.aiMonthlyLimit || 1000,
+                },
+                { label: "العملاء النشطون", used: data.clients.length, limit: data.company.plan === "pro" ? 5000 : 1000 },
+                { label: "المحادثات المسجلة", used: data.conversations.length, limit: data.company.plan === "pro" ? 10000 : 2500 },
+                { label: "الفواتير والعروض", used: data.invoices.length, limit: data.company.plan === "pro" ? 10000 : 2000 },
+              ].map((meter) => {
+                const pct = Math.min(100, Math.round((meter.used / Math.max(1, meter.limit)) * 100));
+                return (
+                  <div key={meter.label}>
+                    <div className="mb-1 flex items-center justify-between text-[11px]">
+                      <span className="text-muted">{meter.label}</span>
+                      <span className="font-bold text-ink">
+                        {meter.used.toLocaleString("en-US")} / {meter.limit.toLocaleString("en-US")}
+                      </span>
+                    </div>
+                    <div className="h-2 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          pct >= 90 ? "bg-[var(--danger)]" : pct >= 70 ? "bg-[var(--warning)]" : "bg-emerald"
+                        }`}
+                        style={{ width: `${Math.max(pct, meter.used > 0 ? 4 : 0)}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <p className="mt-3 text-[10px] leading-5 text-muted">
+              جاهز للربط مع بوابات الدفع (Stripe / Moyasar) عند التوسّع التجاري.
+            </p>
+          </section>
+
+          <section className="panel p-5">
             <div className="flex items-center gap-3">
               <Database size={18} className="text-emerald" />
               <div>
-                <h3 className="text-sm font-bold">بياناتك ملكك</h3>
-                <p className="mt-1 text-xs leading-5 text-[#859087]">
+                <h3 className="text-sm font-bold text-ink">بياناتك ملكك</h3>
+                <p className="mt-1 text-xs leading-5 text-muted">
                   نزّل كل السجلات بصيغة JSON (دون تضمين مفاتيح واتساب السرية).
                 </p>
               </div>
@@ -1335,7 +1403,7 @@ export function Settings() {
               <Download size={15} />
               تنزيل نسخة كاملة
             </Button>
-            <div className="mt-4 flex items-center gap-2 border-t border-line pt-4 text-[10px] text-[#849087]">
+            <div className="mt-4 flex items-center gap-2 border-t border-line pt-4 text-[10px] text-muted">
               <ShieldCheck size={14} className="text-emerald" />
               جلسة آمنة · تشفير كلمة المرور · عزل كامل لبيانات كل شركة
             </div>

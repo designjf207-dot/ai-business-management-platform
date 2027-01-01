@@ -758,7 +758,7 @@ export function Inbox() {
         <aside className={`border-l border-line ${mobileView === "thread" ? "hidden lg:block" : "block"}`}>
           <div className="border-b border-line p-3">
             <div className="relative">
-              <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#99a39b]" />
+              <Search size={15} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted" />
               <input
                 className="input pr-9"
                 placeholder="بحث بالعميل أو الرقم أو الموضوع..."
@@ -778,7 +778,7 @@ export function Inbox() {
                   key={key}
                   onClick={() => setFilter(key)}
                   className={`whitespace-nowrap rounded-full px-2.5 py-1 text-[10px] font-semibold transition ${
-                    filter === key ? "bg-forest text-white" : "bg-[#f0f3ee] text-[#748178]"
+                    filter === key ? "bg-forest text-white" : "bg-[var(--surface-subtle)] text-[#748178]"
                   }`}
                 >
                   {label}
@@ -798,12 +798,12 @@ export function Inbox() {
                     key={item.key}
                     onClick={() => selectItem(item)}
                     className={`flex w-full gap-3 border-b border-line px-3.5 py-3.5 text-right transition ${
-                      isSelected ? "bg-[#edf4e9]" : "hover:bg-[#fafbf9]"
+                      isSelected ? "bg-[#edf4e9]" : "hover:bg-[var(--surface-subtle)]"
                     }`}
                   >
                     <div className="relative">
                       <Avatar name={c?.companyName || "عميل"} />
-                      <span className="absolute -bottom-1 -left-1 flex size-5 items-center justify-center rounded-full border-2 border-white bg-[#f0f4ee] text-[#557361]">
+                      <span className="absolute -bottom-1 -left-1 flex size-5 items-center justify-center rounded-full border-2 border-white bg-[var(--surface-subtle)] text-[#557361]">
                         <ChannelIcon channel={item.primaryConversation.channel} size={10} />
                       </span>
                     </div>
@@ -819,7 +819,7 @@ export function Inbox() {
                           ? `${item.allConversations.length} محادثات موحّدة · ${item.primaryConversation.subject}`
                           : item.primaryConversation.subject}
                       </p>
-                      <p className="mt-1 truncate text-[10px] text-[#939c95]">
+                      <p className="mt-1 truncate text-[10px] text-muted">
                         {lastMsg?.body || "ابدأ المحادثة برسالة..."}
                       </p>
                       <div className="mt-1.5 flex items-center gap-2">
@@ -862,7 +862,7 @@ export function Inbox() {
               <header className="flex items-center gap-3 border-b border-line px-4 py-3">
                 <button
                   onClick={() => setMobileView("list")}
-                  className="rounded-lg p-2 hover:bg-[#edf1ec] lg:hidden"
+                  className="rounded-lg p-2 hover:bg-[var(--surface-subtle)] lg:hidden"
                   aria-label="العودة للمحادثات"
                 >
                   <ArrowRight size={18} />
@@ -870,7 +870,7 @@ export function Inbox() {
                 <Avatar name={client?.companyName || "عميل"} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-bold">{client?.companyName || "عميل"}</p>
-                  <p className="mt-0.5 truncate text-[10px] text-[#859087]">
+                  <p className="mt-0.5 truncate text-[10px] text-muted">
                     {selected.subject} · {selected.assignee}
                   </p>
                 </div>
@@ -967,7 +967,7 @@ export function Inbox() {
                               href={message.mediaUrl}
                               target="_blank"
                               rel="noreferrer"
-                              className="mb-2 inline-flex items-center gap-2 rounded-lg border border-line bg-[#f5f7f3] px-3 py-1.5 text-xs font-semibold text-emerald hover:underline"
+                              className="mb-2 inline-flex items-center gap-2 rounded-lg border border-line bg-[var(--surface-subtle)] px-3 py-1.5 text-xs font-semibold text-emerald hover:underline"
                             >
                               <FileDown size={14} />
                               {message.mediaFilename || "فتح المرفق"}
@@ -1008,7 +1008,7 @@ export function Inbox() {
                               href={`/api/whatsapp/media/${message.mediaId}`}
                               target="_blank"
                               rel="noreferrer"
-                              className="mb-2 inline-flex items-center gap-2 rounded-lg border border-line bg-[#f5f7f3] px-3 py-1.5 text-xs font-semibold text-emerald hover:underline"
+                              className="mb-2 inline-flex items-center gap-2 rounded-lg border border-line bg-[var(--surface-subtle)] px-3 py-1.5 text-xs font-semibold text-emerald hover:underline"
                             >
                               <FileDown size={14} />
                               {message.mediaFilename || "تنزيل المستند"}
@@ -1018,12 +1018,12 @@ export function Inbox() {
                         </div>
 
                         <div
-                          className={`mt-1 flex flex-wrap items-center gap-1.5 text-[9px] text-[#939d95] ${
+                          className={`mt-1 flex flex-wrap items-center gap-1.5 text-[9px] text-muted ${
                             message.direction === "outbound" ? "justify-end" : ""
                           }`}
                         >
                           {uniqueChannelConvs.length > 1 && message.channel && (
-                            <span className="inline-flex items-center gap-1 rounded bg-[#edf1ec] px-1.5 py-0.5 text-[#5b695f]">
+                            <span className="inline-flex items-center gap-1 rounded bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[#5b695f]">
                               <ChannelIcon channel={message.channel} size={9} />
                               {channelLabels[message.channel] || message.channel}
                             </span>
@@ -1098,7 +1098,7 @@ export function Inbox() {
                 {uniqueChannelConvs.length > 0 && (
                   <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[10px]">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[#8a948c]">الإرسال عبر:</span>
+                      <span className="text-muted">الإرسال عبر:</span>
                       {uniqueChannelConvs.map((conv) => {
                         const active = selected?.id === conv.id;
                         return (
@@ -1157,7 +1157,7 @@ export function Inbox() {
                             <button
                               type="button"
                               onClick={() => copyContact(client.email, "البريد الإلكتروني")}
-                              className="rounded p-1 text-[#6b7870] hover:bg-[#edf1ec]"
+                              className="rounded p-1 text-[#6b7870] hover:bg-[var(--surface-subtle)]"
                               title="نسخ البريد"
                             >
                               <Copy size={11} />
@@ -1184,7 +1184,7 @@ export function Inbox() {
                             <button
                               type="button"
                               onClick={() => copyContact(`@${client.instagramHandle}`, "حساب إنستغرام")}
-                              className="rounded p-1 text-[#6b7870] hover:bg-[#edf1ec]"
+                              className="rounded p-1 text-[#6b7870] hover:bg-[var(--surface-subtle)]"
                               title="نسخ الحساب"
                             >
                               <Copy size={11} />
@@ -1230,7 +1230,7 @@ export function Inbox() {
                               قوالب Meta المعتمدة (للتواصل خارج نافذة 24 ساعة)
                             </p>
                             {tplLoading ? (
-                              <p className="p-2 text-[11px] text-[#8a948c]">جارٍ التحميل...</p>
+                              <p className="p-2 text-[11px] text-muted">جارٍ التحميل...</p>
                             ) : (
                               <div className="max-h-48 space-y-1 overflow-y-auto">
                                 {templates.map((tpl) => (
@@ -1240,7 +1240,7 @@ export function Inbox() {
                                     className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-right text-xs hover:bg-[#f0f4ed]"
                                   >
                                     <span className="font-semibold ltr">{tpl.name}</span>
-                                    <span className="text-[9px] text-[#8a948c]">{tpl.language}</span>
+                                    <span className="text-[9px] text-muted">{tpl.language}</span>
                                   </button>
                                 ))}
                               </div>
@@ -1390,7 +1390,7 @@ export function Inbox() {
 
               <div className="space-y-2.5 rounded-xl border border-line bg-white p-3 text-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="shrink-0 text-[#8a948c]"><Phone size={12} className="inline" /> الهاتف</span>
+                  <span className="shrink-0 text-muted"><Phone size={12} className="inline" /> الهاتف</span>
                   {client.phone ? (
                     <a
                       href={waWebUrl || `tel:${client.phone}`}
@@ -1405,7 +1405,7 @@ export function Inbox() {
                   )}
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="shrink-0 text-[#8a948c]"><Mail size={12} className="inline" /> البريد</span>
+                  <span className="shrink-0 text-muted"><Mail size={12} className="inline" /> البريد</span>
                   {client.email ? (
                     <a
                       href={clientGmailUrl || clientMailtoUrl || "#"}
@@ -1426,7 +1426,7 @@ export function Inbox() {
                   )}
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="shrink-0 text-[#8a948c]"><Camera size={12} className="inline" /> إنستغرام</span>
+                  <span className="shrink-0 text-muted"><Camera size={12} className="inline" /> إنستغرام</span>
                   {client.instagramHandle ? (
                     <a
                       href={igDmUrl || "#"}
@@ -1447,11 +1447,11 @@ export function Inbox() {
                   )}
                 </div>
                 <div className="flex items-center justify-between gap-2 border-t border-line pt-2">
-                  <span className="text-[#8a948c]">المستحق</span>
+                  <span className="text-muted">المستحق</span>
                   <span className="font-bold">{formatMoney(clientOutstanding, data.company.currency)}</span>
                 </div>
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#8a948c]">الطلبات</span>
+                  <span className="text-muted">الطلبات</span>
                   <span className="font-bold">{clientOrders.length}</span>
                 </div>
               </div>
@@ -1483,12 +1483,12 @@ export function Inbox() {
               </div>
             </div>
           ) : (
-            <p className="py-10 text-center text-xs text-[#929c94]">اختر محادثة لعرض ملخص العميل</p>
+            <p className="py-10 text-center text-xs text-muted">اختر محادثة لعرض ملخص العميل</p>
           )}
         </aside>
       </div>
 
-      <p className="mt-3 flex items-center gap-2 text-[11px] leading-5 text-[#859087]">
+      <p className="mt-3 flex items-center gap-2 text-[11px] leading-5 text-muted">
         <MoreHorizontal size={14} />
         {data.integrations.whatsapp
           ? "واتساب Cloud API مفعّل: التحديث التلقائي يعمل كل 5 ثوانٍ، وتُعرض أسباب الفشل مع إمكانية إعادة الإرسال فوراً."

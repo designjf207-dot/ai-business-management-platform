@@ -143,7 +143,7 @@ export function Clients() {
             <div className="flex rounded-xl border border-line bg-white p-1">
               <button
                 onClick={() => setView("grid")}
-                className={`rounded-lg p-2 transition ${view === "grid" ? "bg-[#eaf0e8] text-emerald" : "text-[#8a958d]"}`}
+                className={`rounded-lg p-2 transition ${view === "grid" ? "bg-[#eaf0e8] text-emerald" : "text-muted"}`}
                 aria-label="عرض بطاقات"
                 title="عرض بطاقات ذكية"
               >
@@ -151,7 +151,7 @@ export function Clients() {
               </button>
               <button
                 onClick={() => setView("table")}
-                className={`rounded-lg p-2 transition ${view === "table" ? "bg-[#eaf0e8] text-emerald" : "text-[#8a958d]"}`}
+                className={`rounded-lg p-2 transition ${view === "table" ? "bg-[#eaf0e8] text-emerald" : "text-muted"}`}
                 aria-label="عرض جدول"
                 title="عرض جدول متقدم"
               >
@@ -173,7 +173,7 @@ export function Clients() {
       {/* Executive KPI Strip */}
       <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
         <div className="panel flex items-center gap-3.5 p-4">
-          <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[#edf3eb] text-emerald">
+          <span className="flex size-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--success-bg)] text-emerald">
             <UsersRound size={19} />
           </span>
           <div className="min-w-0">
@@ -188,7 +188,7 @@ export function Clients() {
           <div className="min-w-0">
             <p className="text-2xl font-bold">
               {avgHealth}
-              <span className="text-xs font-medium text-[#8a948c]"> / 100</span>
+              <span className="text-xs font-medium text-muted"> / 100</span>
             </p>
             <p className="text-[11px] text-[#839087]">متوسط مؤشر صحة العلاقات</p>
           </div>
@@ -205,7 +205,7 @@ export function Clients() {
           </div>
         </div>
         <div className="panel flex items-center gap-3.5 p-4">
-          <span className={`flex size-11 shrink-0 items-center justify-center rounded-2xl ${atRiskCount ? "bg-[#fff0ed] text-[#b64837]" : "bg-[#edf3eb] text-emerald"}`}>
+          <span className={`flex size-11 shrink-0 items-center justify-center rounded-2xl ${atRiskCount ? "bg-[#fff0ed] text-[#b64837]" : "bg-[var(--success-bg)] text-emerald"}`}>
             <Sparkles size={19} />
           </span>
           <div className="min-w-0">
@@ -219,7 +219,7 @@ export function Clients() {
       <section className="panel mb-5 p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
           <div className="relative flex-1">
-            <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#99a39b]" />
+            <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted" />
             <input
               className="input pr-10"
               placeholder="ابحث بالاسم، الشركة، الرقم، البريد، @إنستغرام أو الوسوم..."
@@ -503,17 +503,17 @@ export function Clients() {
                 <div className="mt-4 border-t border-line pt-3">
                   <div className="grid grid-cols-3 gap-2 text-center text-[10px]">
                     <div>
-                      <p className="text-[#8a948c]">الطلبات</p>
+                      <p className="text-muted">الطلبات</p>
                       <p className="mt-0.5 text-xs font-bold">{orders.length}</p>
                     </div>
                     <div>
-                      <p className="text-[#8a948c]">المستحق</p>
+                      <p className="text-muted">المستحق</p>
                       <p className={`mt-0.5 text-xs font-bold ${health.outstanding > 0 ? "text-[#b65340]" : "text-ink"}`}>
                         {formatMoney(health.outstanding, data.company.currency)}
                       </p>
                     </div>
                     <div>
-                      <p className="text-[#8a948c]">آخر تواصل</p>
+                      <p className="text-muted">آخر تواصل</p>
                       <p className="mt-0.5 text-[11px] font-semibold text-[#5b695f]">
                         {relativeTime(client.lastContactAt)}
                       </p>
@@ -542,7 +542,7 @@ export function Clients() {
         <section className="panel overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[960px] text-right">
-              <thead className="bg-[#fafbf9] text-[11px] text-[#89938c]">
+              <thead className="bg-[var(--surface-subtle)] text-[11px] text-muted">
                 <tr>
                   <th className="px-5 py-3 font-medium">العميل</th>
                   <th className="px-3 py-3 font-medium">مؤشر الصحة</th>
@@ -561,7 +561,7 @@ export function Clients() {
                   const igUrl = instagramDmUrl(client.instagramHandle);
                   const mailUrl = gmailComposeUrl(client.email);
                   return (
-                    <tr key={client.id} className="group transition hover:bg-[#fafcf9]">
+                    <tr key={client.id} className="group transition hover:bg-[var(--surface-subtle)]">
                       <td className="px-5 py-4">
                         <Link href={`/dashboard/clients/${client.id}`} className="flex items-center gap-3 text-right">
                           <Avatar name={client.companyName} />
@@ -570,7 +570,7 @@ export function Clients() {
                               {client.companyName}
                               {client.segment === "vip" && <Badge tone="amber">VIP</Badge>}
                             </span>
-                            <span className="mt-0.5 block text-[11px] text-[#8b958e]">{client.name}</span>
+                            <span className="mt-0.5 block text-[11px] text-muted">{client.name}</span>
                           </span>
                         </Link>
                       </td>
@@ -580,9 +580,9 @@ export function Clients() {
                             <span className={health.tone === "green" ? "text-emerald" : health.tone === "amber" ? "text-[#9c6914]" : "text-[#b65340]"}>
                               {health.score}/100
                             </span>
-                            <span className="font-normal text-[#8a948c]">{health.label}</span>
+                            <span className="font-normal text-muted">{health.label}</span>
                           </div>
-                          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#edf1ec]">
+                          <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[var(--surface-subtle)]">
                             <div
                               className={`h-full rounded-full ${health.tone === "green" ? "bg-emerald" : health.tone === "amber" ? "bg-[#d19a2e]" : "bg-[#c65643]"}`}
                               style={{ width: `${health.score}%` }}
@@ -641,7 +641,7 @@ export function Clients() {
                           <Link href={`/dashboard/inbox?client=${client.id}`} className="rounded-lg p-1.5 text-[#7c8880] hover:bg-[#e8f5ed] hover:text-emerald" title="فتح المحادثة">
                             <MessageCircle size={14} />
                           </Link>
-                          <Link href={`/dashboard/clients/${client.id}`} className="rounded-lg p-1.5 text-[#7c8880] hover:bg-[#edf3eb] hover:text-emerald" title="ملف العميل 360°">
+                          <Link href={`/dashboard/clients/${client.id}`} className="rounded-lg p-1.5 text-[#7c8880] hover:bg-[var(--success-bg)] hover:text-emerald" title="ملف العميل 360°">
                             <ExternalLink size={14} />
                           </Link>
                           <RecordActions resource="clients" record={client as unknown as AnyRecord} compact />
@@ -696,10 +696,10 @@ export function Orders() {
         action={
           <>
             <div className="flex rounded-xl border border-line bg-white p-1">
-              <button onClick={() => setView("board")} className={`rounded-lg p-2 ${view === "board" ? "bg-[#eaf0e8] text-emerald" : "text-[#8a958d]"}`} aria-label="عرض كانبان">
+              <button onClick={() => setView("board")} className={`rounded-lg p-2 ${view === "board" ? "bg-[#eaf0e8] text-emerald" : "text-muted"}`} aria-label="عرض كانبان">
                 <LayoutGrid size={16} />
               </button>
-              <button onClick={() => setView("list")} className={`rounded-lg p-2 ${view === "list" ? "bg-[#eaf0e8] text-emerald" : "text-[#8a958d]"}`} aria-label="عرض جدول">
+              <button onClick={() => setView("list")} className={`rounded-lg p-2 ${view === "list" ? "bg-[#eaf0e8] text-emerald" : "text-muted"}`} aria-label="عرض جدول">
                 <List size={16} />
               </button>
             </div>
@@ -712,10 +712,10 @@ export function Orders() {
       />
       <div className="mb-5 flex flex-col gap-3 sm:flex-row">
         <div className="relative flex-1">
-          <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#99a39b]" />
+          <Search size={16} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted" />
           <input className="input pr-10" placeholder="ابحث في الطلبات أو العملاء..." value={query} onChange={(event) => setQuery(event.target.value)} />
         </div>
-        <label className="flex items-center gap-2 rounded-xl border border-line bg-white px-4 text-xs text-[#748078]">
+        <label className="flex items-center gap-2 rounded-xl border border-line bg-white px-4 text-xs text-muted">
           <input type="checkbox" checked={showCancelled} onChange={(event) => setShowCancelled(event.target.checked)} className="accent-[#167455]" />
           إظهار الملغاة
         </label>
@@ -744,7 +744,7 @@ export function Orders() {
                   <div className="flex items-center gap-2">
                     <span className={`size-2 rounded-full ${column.color}`} />
                     <h3 className="text-xs font-bold">{column.title}</h3>
-                    <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] text-[#7f8a82]">{items.length}</span>
+                    <span className="rounded-full bg-white/70 px-2 py-0.5 text-[10px] text-muted">{items.length}</span>
                   </div>
                   <span className="text-[10px] font-semibold text-[#758279]">
                     {formatMoney(items.reduce((sum, item) => sum + Number(item.amount), 0), data.company.currency)}
@@ -755,7 +755,7 @@ export function Orders() {
                     <article key={order.id} className="rounded-2xl border border-white bg-white p-4 shadow-[0_2px_5px_rgba(20,35,30,.03)] transition hover:-translate-y-0.5 hover:shadow-md">
                       <div className="flex items-start justify-between gap-2">
                         <div>
-                          <p className="text-[10px] font-semibold text-[#8a958d]">{order.orderNumber}</p>
+                          <p className="text-[10px] font-semibold text-muted">{order.orderNumber}</p>
                           <h4 className="mt-1.5 text-[13px] font-bold leading-6">{order.title}</h4>
                         </div>
                         <RecordActions resource="orders" record={order as unknown as AnyRecord} compact />
@@ -776,7 +776,7 @@ export function Orders() {
                         <Avatar name={order.assignedTo} className="size-7 text-[9px]" />
                       </div>
                       <div className="mt-3 flex items-center justify-between gap-2">
-                        <span className="text-[10px] text-[#8d968f]">{order.dueDate ? `التسليم ${formatDate(order.dueDate)}` : "دون موعد"}</span>
+                        <span className="text-[10px] text-muted">{order.dueDate ? `التسليم ${formatDate(order.dueDate)}` : "دون موعد"}</span>
                         <select value={order.status} onChange={(event) => changeStatus(order, event.target.value)} className="max-w-24 rounded-lg border border-line bg-[#f8faf7] px-2 py-1 text-[10px] outline-none" aria-label="تغيير حالة الطلب">
                           {columns.map((option) => (
                             <option key={option.key} value={option.key}>{option.title}</option>
@@ -787,7 +787,7 @@ export function Orders() {
                     </article>
                   ))}
                   {!items.length && (
-                    <div className="rounded-2xl border border-dashed border-[#cbd4ca] py-8 text-center text-[11px] text-[#929c94]">
+                    <div className="rounded-2xl border border-dashed border-[#cbd4ca] py-8 text-center text-[11px] text-muted">
                       لا طلبات في هذه المرحلة
                     </div>
                   )}
@@ -799,7 +799,7 @@ export function Orders() {
       ) : (
         <section className="panel overflow-x-auto">
           <table className="w-full min-w-[850px] text-right">
-            <thead className="bg-[#fafbf9] text-[11px] text-[#89938c]">
+            <thead className="bg-[var(--surface-subtle)] text-[11px] text-muted">
               <tr>
                 <th className="px-5 py-3 font-medium">الطلب</th>
                 <th className="px-3 py-3 font-medium">العميل</th>
@@ -815,7 +815,7 @@ export function Orders() {
                 <tr key={order.id}>
                   <td className="px-5 py-4">
                     <p className="text-xs font-bold">{order.title}</p>
-                    <p className="mt-1 text-[10px] text-[#8b958e]">{order.orderNumber}</p>
+                    <p className="mt-1 text-[10px] text-muted">{order.orderNumber}</p>
                   </td>
                   <td className="px-3 py-4 text-xs">
                     {order.clientId ? (
@@ -826,7 +826,7 @@ export function Orders() {
                       clientName(order.clientId)
                     )}
                   </td>
-                  <td className="px-3 py-4 text-xs text-[#748078]">{order.assignedTo}</td>
+                  <td className="px-3 py-4 text-xs text-muted">{order.assignedTo}</td>
                   <td className="px-3 py-4">
                     <select className="input w-auto py-1.5 text-xs" value={order.status} onChange={(event) => changeStatus(order, event.target.value)}>
                       {[...columns.map((item) => item.key), "cancelled"].map((status) => (
