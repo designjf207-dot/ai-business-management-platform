@@ -28,6 +28,28 @@ export async function PATCH(request: Request) {
         ? String(Math.min(100, Math.max(0, taxRateNum)))
         : undefined;
 
+    const incomingPrefs =
+      body.preferences && typeof body.preferences === "object" && !Array.isArray(body.preferences)
+        ? (body.preferences as Record<string, unknown>)
+        : null;
+    const currentPrefs =
+      auth.company.preferences && typeof auth.company.preferences === "object"
+        ? auth.company.preferences
+        : {};
+    const mergedPrefs: Record<string, unknown> | undefined =
+      incomingPrefs || body.taxNumber !== undefined || body.showMudeerBranding !== undefined
+        ? {
+            ...currentPrefs,
+            ...(incomingPrefs ?? {}),
+            ...(body.taxNumber !== undefined
+              ? { taxNumber: String(body.taxNumber).trim().slice(0, 30) }
+              : {}),
+            ...(body.showMudeerBranding !== undefined
+              ? { showMudeerBranding: Boolean(body.showMudeerBranding) }
+              : {}),
+          }
+        : undefined;
+
     const patch: Partial<typeof companies.$inferInsert> = {
       ...(body.name !== undefined
         ? { name: String(body.name).trim() || auth.company.name }
@@ -39,6 +61,7 @@ export async function PATCH(request: Request) {
       ...(body.currency !== undefined ? { currency: String(body.currency) } : {}),
       ...(body.language !== undefined ? { language: String(body.language) } : {}),
       ...(body.timezone !== undefined ? { timezone: String(body.timezone) } : {}),
+      ...(mergedPrefs !== undefined ? { preferences: mergedPrefs } : {}),
       ...(body.autoReminders !== undefined
         ? { autoReminders: Boolean(body.autoReminders) }
         : {}),

@@ -259,9 +259,15 @@ export function Settings() {
     event.preventDefault();
     setSaving(true);
     const values = Object.fromEntries(new FormData(event.currentTarget));
+    const prefs =
+      data.company.preferences && typeof data.company.preferences === "object"
+        ? (data.company.preferences as { taxNumber?: string; showMudeerBranding?: boolean })
+        : {};
     const payload = {
       ...values,
       taxRate: Number(values.taxRate ?? 15),
+      taxNumber: String(values.taxNumber ?? prefs.taxNumber ?? "").trim(),
+      showMudeerBranding: values.showMudeerBranding === "on",
       autoReminders,
       autoReplies,
       autoFollowups,
@@ -743,6 +749,31 @@ export function Settings() {
                   <option value="UTC">UTC</option>
                 </select>
               </div>
+              <div>
+                <label className="label">الرقم الضريبي (15 رقماً لتوليد QR الفاتورة)</label>
+                <input
+                  className="input ltr"
+                  name="taxNumber"
+                  placeholder="300000000000003"
+                  defaultValue={
+                    typeof (data.company.preferences as { taxNumber?: string } | undefined)?.taxNumber === "string"
+                      ? (data.company.preferences as { taxNumber?: string }).taxNumber
+                      : ""
+                  }
+                />
+              </div>
+              <label className="flex items-center gap-2.5 self-end rounded-xl border border-line bg-[var(--surface-subtle)] px-3.5 py-2.5 text-xs font-medium text-ink">
+                <input
+                  type="checkbox"
+                  name="showMudeerBranding"
+                  defaultChecked={
+                    (data.company.preferences as { showMudeerBranding?: boolean } | undefined)?.showMudeerBranding !==
+                    false
+                  }
+                  className="size-4 accent-[#176B57]"
+                />
+                إظهار «صادرة عبر مُدير الذكي» أسفل الفواتير
+              </label>
             </div>
           </section>
 

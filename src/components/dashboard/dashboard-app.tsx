@@ -57,6 +57,13 @@ import { AssistantPanel } from "./assistant-panel";
 import { OnboardingModal } from "./onboarding-modal";
 import { formatMoney, relativeTime } from "@/lib/utils";
 
+const navGroups: Array<{ label: string; keys: Section[] }> = [
+  { label: "القيادة واليوم", keys: ["overview", "my-day", "tasks", "calendar"] },
+  { label: "العملاء والمبيعات", keys: ["inbox", "clients", "pipeline", "orders"] },
+  { label: "المال والتقارير", keys: ["billing", "finance", "reports"] },
+  { label: "الذكاء والأتمتة", keys: ["intelligence", "automation", "tools"] },
+];
+
 const navigation: Array<{ key: Section; label: string; icon: typeof LayoutDashboard }> = [
   { key: "overview", label: "نظرة اليوم", icon: LayoutDashboard },
   { key: "my-day", label: "يومي (My Day)", icon: Sun },
@@ -174,40 +181,50 @@ export function DashboardApp({ section, children }: { section: Section; children
         </div>
       </div>
 
-      <nav className="thin-scrollbar flex-1 space-y-0.5 overflow-y-auto px-3 py-2">
-        {navigation.map((item) => {
-          const Icon = item.icon;
-          const active = section === item.key;
-          const count =
-            item.key === "inbox"
-              ? unread
-              : item.key === "tasks"
-                ? data.tasks.filter((task) => task.status !== "done").length
-                : 0;
-          return (
-            <Link
-              key={item.key}
-              href={item.key === "overview" ? "/dashboard" : `/dashboard/${item.key}`}
-              onClick={() => setMobileMenu(false)}
-              className={`relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-[12px] font-medium transition ${
-                active ? "bg-white/[.12] text-white" : "text-white/60 hover:bg-white/[.06] hover:text-white"
-              }`}
-            >
-              {active && <motion.span layoutId="active-nav" className="absolute right-0 h-4 w-[3px] rounded-l-full bg-lime" />}
-              <Icon size={16} strokeWidth={active ? 2.2 : 1.75} />
-              <span className="flex-1">{item.label}</span>
-              {count > 0 && (
-                <span
-                  className={`min-w-5 rounded-full px-1.5 py-0.5 text-center text-[9px] font-bold ${
-                    active ? "bg-lime text-forest" : item.key === "inbox" ? "bg-[#bc5b45] text-white" : "bg-white/12 text-white/75"
-                  }`}
-                >
-                  {count}
-                </span>
-              )}
-            </Link>
-          );
-        })}
+      <nav className="thin-scrollbar flex-1 space-y-3 overflow-y-auto px-3 py-2">
+        {navGroups.map((group) => (
+          <div key={group.label} className="space-y-0.5">
+            <p className="px-3 pb-1 pt-1 text-[9px] font-bold tracking-wide text-white/35">
+              {group.label}
+            </p>
+            {group.keys
+              .map((key) => navigation.find((item) => item.key === key))
+              .filter((item): item is (typeof navigation)[number] => Boolean(item))
+              .map((item) => {
+                const Icon = item.icon;
+                const active = section === item.key;
+                const count =
+                  item.key === "inbox"
+                    ? unread
+                    : item.key === "tasks"
+                      ? data.tasks.filter((task) => task.status !== "done").length
+                      : 0;
+                return (
+                  <Link
+                    key={item.key}
+                    href={item.key === "overview" ? "/dashboard" : `/dashboard/${item.key}`}
+                    onClick={() => setMobileMenu(false)}
+                    className={`relative flex items-center gap-2.5 rounded-xl px-3 py-2 text-[12px] font-medium transition ${
+                      active ? "bg-white/[.12] text-white" : "text-white/60 hover:bg-white/[.06] hover:text-white"
+                    }`}
+                  >
+                    {active && <motion.span layoutId="active-nav" className="absolute right-0 h-4 w-[3px] rounded-l-full bg-lime" />}
+                    <Icon size={16} strokeWidth={active ? 2.2 : 1.75} />
+                    <span className="flex-1">{item.label}</span>
+                    {count > 0 && (
+                      <span
+                        className={`min-w-5 rounded-full px-1.5 py-0.5 text-center text-[9px] font-bold ${
+                          active ? "bg-lime text-forest" : item.key === "inbox" ? "bg-[#bc5b45] text-white" : "bg-white/12 text-white/75"
+                        }`}
+                      >
+                        {count}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
+          </div>
+        ))}
       </nav>
 
       <div className="shrink-0 space-y-2 border-t border-white/[.06] px-3 pb-3 pt-2">

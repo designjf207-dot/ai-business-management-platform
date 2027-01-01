@@ -5,8 +5,10 @@ import { useMemo, useState } from "react";
 import {
   ArrowLeft,
   CalendarDays,
+  Check,
   CheckCircle2,
   Clock3,
+  Copy,
   MessageSquareText,
   Plus,
   ReceiptText,
@@ -20,8 +22,9 @@ import { SectionHeader } from "./shared";
 import { formatDate, formatMoney } from "@/lib/utils";
 
 export function MyDay() {
-  const { data, save, openForm, setAssistantOpen } = useWorkspace();
+  const { data, save, openForm, setAssistantOpen, notify } = useWorkspace();
   const [now] = useState(() => Date.now());
+  const [copiedPlan, setCopiedPlan] = useState(false);
   const todayStr = new Date(now).toDateString();
 
   const openTasks = useMemo(
@@ -71,6 +74,36 @@ export function MyDay() {
     [data.clients, now],
   );
 
+  const totalFocus = openTasks.length + completedToday;
+  const progressPct = totalFocus > 0 ? Math.round((completedToday / totalFocus) * 100) : 100;
+  const momentumText =
+    progressPct >= 80
+      ? "إنجاز رائع! بقي القليل لإنهاء يومك بهدوء."
+      : overdueTasks.length > 0
+        ? `ابدأ بـ ${overdueTasks.length} مهام متأخرة لتفريغ ذهنك سريعاً.`
+        : unreadConvs.length > 0
+          ? `ردّ على ${unreadConvs.length} محادثات عملاء لرفع سرعة الإغلاق.`
+          : "يومك مرتّب ومتوازن — ركّز على أعلى 3 أولويات.";
+
+  async function copyDailyPlan() {
+    const lines = [
+      `خطة اليوم — ${data.company.name} (${formatDate(new Date(now))})`,
+      `• المهام المتأخرة: ${overdueTasks.length}`,
+      `• مواعيد اليوم: ${todayAppointments.length}`,
+      `• محادثات بانتظار الرد: ${unreadConvs.length}`,
+      `• فواتير قريبة/متأخرة: ${dueInvoices.length}`,
+      ...(openTasks.slice(0, 5).map((t, idx) => `${idx + 1}. ${t.title}`)),
+    ];
+    try {
+      await navigator.clipboard.writeText(lines.join("\n"));
+      setCopiedPlan(true);
+      notify("تم نسخ ملخص خطة اليوم — جاهز للمشاركة عبر واتساب");
+      window.setTimeout(() => setCopiedPlan(false), 1800);
+    } catch {
+      notify("تعذر النسخ تلقائياً", "error");
+    }
+  }
+
   return (
     <div>
       <SectionHeader
@@ -79,6 +112,10 @@ export function MyDay() {
         description="كل ما يحتاج قرارك أو إنجازك اليوم في شاشة واحدة مرتّبة حسب الأهمية والأثر."
         action={
           <>
+            <Button variant="secondary" onClick={copyDailyPlan}>
+              {copiedPlan ? <Check size={15} /> : <Copy size={15} />}
+              {copiedPlan ? "نُسخت الخطة" : "نسخ خطة اليوم"}
+            </Button>
             <Button variant="secondary" onClick={() => openForm("tasks")}>
               <Plus size={15} />
               مهمة سريعة
@@ -90,6 +127,22 @@ export function MyDay() {
           </>
         }
       />
+
+      {/* Calm Daily Momentum Bar */}
+      <div className="panel mb-5 flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+        <div className="min-w-0">
+          <p className="text-xs font-bold text-ink">{momentumText}</p>
+          <p className="mt-1 text-[11px] text-muted">
+            تقدّم الإنجاز اليوم: <b className="text-emerald">{progressPct}%</b> ({completedToday} من {totalFocus || 0})
+          </p>
+        </div>
+        <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--surface-subtle)] sm:w-56">
+          <div
+            className="h-full rounded-full bg-emerald transition-all duration-500"
+            style={{ width: `${Math.min(100, Math.max(progressPct, completedToday > 0 ? 8 : 0))}%` }}
+          />
+        </div>
+      </div>
 
       {/* Quick Daily Summary Strip */}
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
