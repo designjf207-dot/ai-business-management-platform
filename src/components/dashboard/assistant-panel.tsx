@@ -20,6 +20,14 @@ import {
 import { useWorkspace } from "./workspace-context";
 import { Badge, Button } from "@/components/ui";
 
+type PendingAction = {
+  id: string;
+  toolName: string;
+  title: string;
+  summary: string;
+  decided?: "approved" | "rejected";
+};
+
 type ChatItem = {
   id: string;
   role: "user" | "assistant";
@@ -27,6 +35,7 @@ type ChatItem = {
   engine?: string;
   intent?: string;
   createdTaskId?: string;
+  pendingAction?: PendingAction;
 };
 type RecognitionResult = { results: { 0: { 0: { transcript: string } } } };
 type Recognition = {
@@ -89,6 +98,7 @@ export function AssistantPanel() {
           engine: result.engine,
           intent: result.intent,
           createdTaskId: result.createdTaskId,
+          pendingAction: result.pendingAction,
         },
       ]);
       setData((current) => ({
@@ -242,6 +252,67 @@ export function AssistantPanel() {
                       </div>
                     )}
                     {item.text}
+
+                    {item.role === "assistant" && item.pendingAction && (
+                      <div className="mt-3 rounded-xl border border-[var(--warning-border)] bg-[var(--warning-bg)] p-3 text-[11px] text-ink">
+                        <p className="font-bold">{item.pendingAction.title}</p>
+                        <p className="mt-1 text-muted">{item.pendingAction.summary}</p>
+                        {item.pendingAction.decided ? (
+                          <p className="mt-2 font-bold text-emerald">
+                            {item.pendingAction.decided === "approved" ? "✓ تم الاعتماد والتنفيذ بنجاح" : "تم رفض الإجراء"}
+                          </p>
+                        ) : (
+                          <div className="mt-2.5 flex gap-2">
+                            <Button
+                              size="sm"
+                              onClick={async () => {
+                                const actionId = item.pendingAction!.id;
+                                const res = await fetch(`/api/assistant/actions/${actionId}`, {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ decision: "approve" }),
+                                });
+                                if (res.ok) {
+                                  setItems((curr) =>
+                                    curr.map((it) =>
+                                      it.id === item.id && it.pendingAction
+                                        ? { ...it, pendingAction: { ...it.pendingAction, decided: "approved" } }
+                                        : it,
+                                    ),
+                                  );
+                                  notify("تم اعتماد وتنفيذ الإجراء");
+                                  await refresh("invoices");
+                                  await refresh("tasks");
+                                }
+                              }}
+                            >
+                              اعتماد وتنفيذ
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={async () => {
+                                const actionId = item.pendingAction!.id;
+                                await fetch(`/api/assistant/actions/${actionId}`, {
+                                  method: "POST",
+                                  headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ decision: "reject" }),
+                                });
+                                setItems((curr) =>
+                                  curr.map((it) =>
+                                    it.id === item.id && it.pendingAction
+                                      ? { ...it, pendingAction: { ...it.pendingAction, decided: "rejected" } }
+                                      : it,
+                                  ),
+                                );
+                              }}
+                            >
+                              رفض
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {item.role === "assistant" && item.intent === "create_task" && (
                       <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-[var(--success-border)] bg-[var(--success-bg)] px-3 py-2 text-[11px] font-semibold text-[var(--success)]">

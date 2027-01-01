@@ -2,15 +2,21 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   appointments,
+  assistantActions,
   assistantLogs,
   clients,
   companies,
   conversations,
+  expenses,
   invoices,
+  memoryItems,
   messages,
+  opportunities,
   orders,
+  payments,
   tasks,
 } from "@/db/schema";
+import { buildBiDigest } from "@/lib/bi-engine";
 import { formatDate, formatMoney } from "@/lib/utils";
 
 const isArabic = (value: string) => /[\u0600-\u06FF]/.test(value);
@@ -90,14 +96,43 @@ export async function runAssistant(companyId: string, userId: string, command: s
   const normalized = command.toLowerCase().trim();
   const [account] = await db.select().from(companies).where(eq(companies.id, companyId)).limit(1);
   if (!account || account.aiCredits <= 0) throw new Error("نفد رصيد العمليات الذكية. اطلب ترقية الباقة من الإعدادات؛ بياناتك وبقية الأدوات ما زالت متاحة.");
-  const [invoiceRows, clientRows, appointmentRows, orderRows, taskRows, conversationRows] = await Promise.all([
+  const [
+    invoiceRows,
+    clientRows,
+    appointmentRows,
+    orderRows,
+    taskRows,
+    conversationRows,
+    paymentRows,
+    expenseRows,
+    oppRows,
+    memoryRows,
+  ] = await Promise.all([
     db.select().from(invoices).where(eq(invoices.companyId, companyId)),
     db.select().from(clients).where(eq(clients.companyId, companyId)),
     db.select().from(appointments).where(eq(appointments.companyId, companyId)).orderBy(asc(appointments.startsAt)),
     db.select().from(orders).where(eq(orders.companyId, companyId)),
     db.select().from(tasks).where(eq(tasks.companyId, companyId)),
     db.select().from(conversations).where(eq(conversations.companyId, companyId)).orderBy(desc(conversations.lastMessageAt)),
+    db.select().from(payments).where(eq(payments.companyId, companyId)).catch(() => []),
+    db.select().from(expenses).where(eq(expenses.companyId, companyId)).catch(() => []),
+    db.select().from(opportunities).where(eq(opportunities.companyId, companyId)).catch(() => []),
+    db.select().from(memoryItems).where(eq(memoryItems.companyId, companyId)).orderBy(desc(memoryItems.occurredAt)).limit(15).catch(() => []),
   ]);
+  const digest = buildBiDigest({
+    period: "monthly",
+    currency: account.currency || "SAR",
+    clients: clientRows,
+    orders: orderRows,
+    invoices: invoiceRows,
+    payments: paymentRows,
+    expenses: expenseRows,
+    opportunities: oppRows,
+    conversations: conversationRows,
+    appointments: appointmentRows,
+    tasks: taskRows,
+  });
+  let pendingAction: { id: string; toolName: string; title: string; summary: string } | undefined;
   const ar = language === "ar";
   const currency = account.currency || "SAR";
   const localeForMoney = ar ? "ar-SA" : "en-US";
@@ -156,7 +191,44 @@ export async function runAssistant(companyId: string, userId: string, command: s
     response = ar
       ? `المدفوعات المسجلة ${formatMoney(paidTotal, currency)} من ${paid.length} فواتير مدفوعة. قيمة الطلبات النشطة ${formatMoney(pipeline, currency)} عبر ${orderRows.filter((order) => ["new", "confirmed", "in_progress"].includes(order.status)).length} طلبات، واكتمل ${completed} طلبات. نسبة التحصيل من قيمة الفواتير المصدرة ${collectionRate ? Math.round((paidTotal / collectionRate) * 100) : 0}%.`
       : `Recorded payments total ${formatMoney(paidTotal, currency, "en-US")} across ${paid.length} paid invoices. Active orders are worth ${formatMoney(pipeline, currency, "en-US")} across ${orderRows.filter((order) => ["new", "confirmed", "in_progress"].includes(order.status)).length} orders, with ${completed} completed. Collection rate on issued invoices is ${collectionRate ? Math.round((paidTotal / collectionRate) * 100) : 0}%.`;
-  } else if (includesAny(normalized, ["انتباه", "اهتمام", "أولويات", "اولويات", "ملخص اليوم", "attention", "priorities", "focus", "today"])) {
+  } else if (includesAny(normalized, ["جهز عرض", "جهّز عرض", "اعمل عرض", "انشئ عرض", "أنشئ عرض", "draft quote", "prepare quote"])) {
+    intent = "approval_quote";
+    const matchedClient = clientRows.find((c) => normalized.includes(c.companyName.toLowerCase()) || normalized.includes(c.name.toLowerCase())) || clientRows[0];
+    const lastOrder = matchedClient ? orderRows.find((o) => o.clientId === matchedClient.id) : orderRows[0];
+    const amount = lastOrder ? Number(lastOrder.amount) : 0;
+    const title = matchedClient ? `عرض سعر مسودة لـ ${matchedClient.companyName}` : "عرض سعر مسودة جديد";
+    const summary = `بناءً على ${lastOrder ? `الطلب السابق «${lastOrder.title}» بقيمة ${formatMoney(amount, currency)}` : "سياق الحساب"}. اضغط اعتماد لإنشاء المسودة في قسم الفواتير والعروض.`;
+    const [queued] = await db.insert(assistantActions).values({
+      companyId,
+      userId,
+      toolName: "create_quote",
+      title,
+      summary,
+      payloadJson: {
+        clientId: matchedClient?.id || "",
+        items: [{ description: lastOrder?.title || "خدمة مقترحة", quantity: 1, unitPrice: amount }],
+        notes: `مجهّز عبر المساعد التنفيذي من أمر: ${command}`,
+      },
+      status: "pending",
+    }).returning();
+    pendingAction = { id: queued.id, toolName: queued.toolName, title: queued.title, summary: queued.summary };
+    response = ar
+      ? `جهّزت مسودة «${title}» في قائمة الموافقات (${formatMoney(amount, currency)}). لن أُنشئ أي مستند مالي قبل ضغطك على «اعتماد وتنفيذ» بالأسفل.`
+      : `I queued a draft quote “${title}” (${formatMoney(amount, currency, "en-US")}) for your approval below before creating it.`;
+  } else if (includesAny(normalized, ["التزامات", "الشهر القادم", "سيولة", "مصروفات", "ربح", "أرباح", "ارباح", "expenses", "profit", "obligations"])) {
+    intent = "finance_digest";
+    const pendingExp = expenseRows.filter((e) => e.status === "pending").reduce((s, e) => s + Number(e.amount), 0);
+    response = ar
+      ? `الوضع المالي (آخر 30 يوماً): التحصيل ${formatMoney(digest.kpis.revenue, currency)}، المصروفات ${formatMoney(digest.kpis.expenses, currency)}، صافي الربح ${formatMoney(digest.kpis.netProfit, currency)} (هامش ${digest.kpis.profitMarginPct}%). مصروفات معلّقة: ${formatMoney(pendingExp, currency)}. التوقع الصافي لـ 30 يوماً القادمة: ${formatMoney(digest.cashflowForecast[0]?.net || 0, currency)}.`
+      : `Last 30 days: Revenue ${formatMoney(digest.kpis.revenue, currency, "en-US")}, Expenses ${formatMoney(digest.kpis.expenses, currency, "en-US")}, Net ${formatMoney(digest.kpis.netProfit, currency, "en-US")} (${digest.kpis.profitMarginPct}%). Pending expenses: ${formatMoney(pendingExp, currency, "en-US")}.`;
+  } else if (includesAny(normalized, ["المحادثات المهمة", "لخص المحادثات", "رسائل لم أتابع", "summarize conversations", "unread summary"])) {
+    intent = "inbox_summary";
+    const unreadConvs = conversationRows.filter((c) => c.unreadCount > 0 || c.priority === "urgent" || c.priority === "high");
+    response = unreadConvs.length
+      ? (ar ? `أهم ${Math.min(5, unreadConvs.length)} محادثات تحتاج متابعة: ` : "Top conversations needing follow-up: ") +
+        unreadConvs.slice(0, 5).map((c) => `«${c.subject}» (${c.channel}، ${c.unreadCount} غير مقروءة)`).join(ar ? "، " : ", ")
+      : (ar ? "رائع، لا توجد محادثات عاجلة أو غير مقروءة حالياً." : "Great — no urgent or unread conversations right now.");
+  } else if (includesAny(normalized, ["انتباه", "اهتمام", "أولويات", "اولويات", "ملخص اليوم", "أهم ثلاثة", "attention", "priorities", "focus", "today"])) {
     intent = "attention";
     const unread = conversationRows.reduce((sum, item) => sum + item.unreadCount, 0);
     const urgent = openTasks.filter((task) => ["urgent", "high"].includes(task.priority));
@@ -181,17 +253,20 @@ export async function runAssistant(companyId: string, userId: string, command: s
     const context = JSON.stringify({
       currency,
       company: account.name,
-      clients: clientRows.slice(0, 20).map((c) => ({ name: c.companyName, contact: c.name, status: c.status, phone: c.phone })),
-      activeOrders: orderRows.filter((order) => ["new", "confirmed", "in_progress"].includes(order.status)).slice(0, 20).map((o) => ({ number: o.orderNumber, title: o.title, status: o.status, amount: o.amount })),
-      paidTotal: paid.reduce((sum, item) => sum + Number(item.paidAmount), 0),
+      kpis: digest.kpis,
+      topClients: digest.topClients,
+      aging: digest.aging,
+      cashflowForecast: digest.cashflowForecast,
+      findings: digest.findings.map((f) => ({ title: f.title, metric: f.metric, source: f.sourceLabel })),
+      memory: memoryRows.map((m) => ({ kind: m.kind, title: m.title, content: m.content.slice(0, 140), date: m.occurredAt })),
+      clients: clientRows.slice(0, 30).map((c) => ({ name: c.companyName, contact: c.name, status: c.status, phone: c.phone })),
+      activeOrders: orderRows.filter((order) => ["new", "confirmed", "in_progress"].includes(order.status)).slice(0, 25).map((o) => ({ number: o.orderNumber, title: o.title, status: o.status, amount: o.amount })),
       overdueInvoices: overdue.map((o) => ({
         number: o.documentNumber,
         client: clientRows.find((c) => c.id === o.clientId)?.companyName || "Unknown",
         remaining: Math.max(0, Number(o.total) - Number(o.paidAmount)),
         dueDate: o.dueDate,
       })),
-      overdueCount: overdue.length,
-      overdueTotal: overdue.reduce((sum, item) => sum + Number(item.total) - Number(item.paidAmount), 0),
       openTasks: openTasks.length,
       appointmentsToday: todayAppointments.length,
       unread: conversationRows.reduce((sum, item) => sum + item.unreadCount, 0),
@@ -213,7 +288,7 @@ export async function runAssistant(companyId: string, userId: string, command: s
 
   await db.insert(assistantLogs).values({ companyId, userId, command, response, language, intent, engine });
   await db.update(companies).set({ aiCredits: sql`GREATEST(0, ${companies.aiCredits} - 1)` }).where(eq(companies.id, companyId));
-  return { response, language, intent, engine, createdTaskId };
+  return { response, language, intent, engine, createdTaskId, pendingAction };
 }
 
 export async function generateConversationDraft(companyId: string, conversationId: string) {

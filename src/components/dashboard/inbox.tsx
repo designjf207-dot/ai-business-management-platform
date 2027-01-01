@@ -357,6 +357,7 @@ export function Inbox() {
       active = false;
       window.clearInterval(interval);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeItem?.key, activeItem?.clientId, selected?.id, viewMode, sending, setData]);
 
   async function manualSync() {
@@ -836,6 +837,7 @@ export function Inbox() {
                           dir="auto"
                         >
                           {message.mediaUrl && message.mediaType === "image" && (
+                            // eslint-disable-next-line @next/next/no-img-element
                             <img
                               src={message.mediaUrl}
                               alt={message.body}
@@ -861,6 +863,7 @@ export function Inbox() {
                             </a>
                           )}
                           {message.mediaId && message.mediaType === "image" && (
+                            // eslint-disable-next-line @next/next/no-img-element
                             <img
                               src={`/api/whatsapp/media/${message.mediaId}`}
                               alt={message.body}
@@ -868,6 +871,7 @@ export function Inbox() {
                             />
                           )}
                           {message.mediaId && message.mediaType === "sticker" && (
+                            // eslint-disable-next-line @next/next/no-img-element
                             <img
                               src={`/api/whatsapp/media/${message.mediaId}`}
                               alt="ملصق"

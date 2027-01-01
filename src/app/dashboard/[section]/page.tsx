@@ -6,7 +6,22 @@ import type { Section } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-const sections: Section[] = ["inbox", "clients", "orders", "billing", "calendar", "tasks", "reports", "settings"];
+const sections: Section[] = [
+  "my-day",
+  "inbox",
+  "clients",
+  "pipeline",
+  "orders",
+  "billing",
+  "finance",
+  "calendar",
+  "tasks",
+  "reports",
+  "intelligence",
+  "automation",
+  "tools",
+  "settings",
+];
 
 export default async function DashboardSectionPage({ params }: { params: Promise<{ section: string }> }) {
   const { section: value } = await params;

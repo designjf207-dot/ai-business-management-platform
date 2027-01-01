@@ -10,6 +10,7 @@ import {
   BarChart3,
   Bell,
   Bot,
+  Brain,
   CalendarDays,
   ChevronDown,
   CircleHelp,
@@ -28,8 +29,12 @@ import {
   ShoppingBag,
   Sparkles,
   Sun,
+  Target,
   UsersRound,
+  Wallet,
+  Wrench,
   X,
+  Zap,
 } from "lucide-react";
 import type { Section } from "@/lib/types";
 import { Avatar, Badge, Button, EmptyState, Modal, StatusBadge } from "@/components/ui";
@@ -42,19 +47,31 @@ import { Billing, Tasks } from "./billing-tasks";
 import { Calendar } from "./calendar";
 import { Reports } from "./reports";
 import { Settings } from "./settings";
+import { MyDay } from "./my-day";
+import { Finance } from "./finance";
+import { Pipeline } from "./pipeline";
+import { IntelligenceHub } from "./intelligence";
+import { AutomationHub } from "./automation-hub";
+import { ToolsHub } from "./tools-hub";
 import { AssistantPanel } from "./assistant-panel";
 import { OnboardingModal } from "./onboarding-modal";
 import { formatMoney, relativeTime } from "@/lib/utils";
 
 const navigation: Array<{ key: Section; label: string; icon: typeof LayoutDashboard }> = [
   { key: "overview", label: "نظرة اليوم", icon: LayoutDashboard },
+  { key: "my-day", label: "يومي (My Day)", icon: Sun },
   { key: "inbox", label: "صندوق الوارد", icon: MessageSquareText },
   { key: "clients", label: "العملاء", icon: UsersRound },
+  { key: "pipeline", label: "مسار الصفقات", icon: Target },
   { key: "orders", label: "الطلبات والمبيعات", icon: ShoppingBag },
   { key: "billing", label: "الفواتير والعروض", icon: ReceiptText },
-  { key: "calendar", label: "المواعيد", icon: CalendarDays },
+  { key: "finance", label: "المالية والربحية", icon: Wallet },
+  { key: "calendar", label: "المواعيد الموحدة", icon: CalendarDays },
   { key: "tasks", label: "المهام", icon: ListChecks },
   { key: "reports", label: "التقارير", icon: BarChart3 },
+  { key: "intelligence", label: "الذكاء والرادار", icon: Brain },
+  { key: "automation", label: "الأتمتة والوكلاء", icon: Zap },
+  { key: "tools", label: "الأدوات والفريق", icon: Wrench },
 ];
 
 export function DashboardApp({ section, children }: { section: Section; children?: ReactNode }) {
@@ -436,13 +453,19 @@ export function DashboardApp({ section, children }: { section: Section; children
               {children || (
                 <>
                   {section === "overview" && <Overview />}
+                  {section === "my-day" && <MyDay />}
                   {section === "inbox" && <Suspense fallback={null}><Inbox /></Suspense>}
                   {section === "clients" && <Clients />}
+                  {section === "pipeline" && <Pipeline />}
                   {section === "orders" && <Orders />}
                   {section === "billing" && <Billing />}
+                  {section === "finance" && <Finance />}
                   {section === "calendar" && <Calendar />}
                   {section === "tasks" && <Tasks />}
                   {section === "reports" && <Reports />}
+                  {section === "intelligence" && <IntelligenceHub />}
+                  {section === "automation" && <AutomationHub />}
+                  {section === "tools" && <ToolsHub />}
                   {section === "settings" && <Settings />}
                 </>
               )}
@@ -467,95 +490,99 @@ export function DashboardApp({ section, children }: { section: Section; children
 }
 
 function GlobalSearch({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { data } = useWorkspace();
+  const { openForm, setAssistantOpen } = useWorkspace();
   const router = useRouter();
   const [query, setQuery] = useState("");
-  const results = useMemo(() => {
-    if (!query.trim()) return [];
-    const q = query.toLowerCase();
-    return [
-      ...data.clients
-        .filter((item) =>
-          `${item.name} ${item.companyName} ${item.phone} ${item.email} ${item.instagramHandle || ""}`
-            .toLowerCase()
-            .includes(q),
-        )
-        .map((item) => ({
-          id: item.id,
-          title: item.companyName,
-          subtitle: `عميل · ${item.name}`,
-          href: `/dashboard/clients/${item.id}`,
-          icon: UsersRound,
-        })),
-      ...data.orders
-        .filter((item) => `${item.title} ${item.orderNumber}`.toLowerCase().includes(q))
-        .map((item) => ({
-          id: item.id,
-          title: item.title,
-          subtitle: `طلب · ${item.orderNumber}`,
-          href: "/dashboard/orders",
-          icon: ShoppingBag,
-        })),
-      ...data.invoices
-        .filter((item) => item.documentNumber.toLowerCase().includes(q))
-        .map((item) => ({
-          id: item.id,
-          title: item.documentNumber,
-          subtitle: `${item.kind === "quote" ? "عرض سعر" : "فاتورة"} · ${formatMoney(item.total, data.company.currency)}`,
-          href: "/dashboard/billing",
-          icon: ReceiptText,
-        })),
-      ...data.conversations
-        .filter((item) => item.subject.toLowerCase().includes(q))
-        .map((item) => ({
-          id: item.id,
-          title: item.subject,
-          subtitle: "محادثة في صندوق الوارد",
-          href: item.clientId ? `/dashboard/inbox?client=${item.clientId}` : "/dashboard/inbox",
-          icon: MessageSquareText,
-        })),
-    ].slice(0, 10);
-  }, [query, data]);
+  const [hits, setHits] = useState<Array<{ id: string; group: string; title: string; subtitle: string; href: string }>>([]);
+  const [searching, setSearching] = useState(false);
+
+  useEffect(() => {
+    if (!open || query.trim().length < 2) {
+      Promise.resolve().then(() => setHits([]));
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await fetch(`/api/search?q=${encodeURIComponent(query.trim())}`, { cache: "no-store" });
+        if (res.ok) {
+          const json = await res.json();
+          setHits(json.hits || []);
+        }
+      } finally {
+        setSearching(false);
+      }
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [open, query]);
+
+  const quickActions = [
+    { label: "إضافة عميل جديد", action: () => openForm("clients"), icon: UsersRound },
+    { label: "إنشاء فاتورة أو عرض سعر", action: () => openForm("invoices"), icon: ReceiptText },
+    { label: "إنشاء مهمة جديدة", action: () => openForm("tasks"), icon: ListChecks },
+    { label: "فتح المساعد التنفيذي", action: () => setAssistantOpen(true), icon: Bot },
+    { label: "فتح يومي (My Day)", action: () => router.push("/dashboard/my-day"), icon: Sun },
+    { label: "فتح الذكاء والرادار", action: () => router.push("/dashboard/intelligence"), icon: Brain },
+    { label: "فتح المالية والربحية", action: () => router.push("/dashboard/finance"), icon: Wallet },
+    { label: "فتح مسار الصفقات", action: () => router.push("/dashboard/pipeline"), icon: Target },
+  ];
+
   return (
-    <Modal open={open} onClose={onClose} title="البحث الشامل" description="ابحث في العملاء والطلبات والمستندات والمحادثات.">
+    <Modal open={open} onClose={onClose} title="مركز الأوامر والبحث الشامل" description="ابحث في 10 أقسام أو نفّذ أي إجراء فوراً (⌘K).">
       <div className="p-4">
         <div className="relative">
-          <Search size={17} className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8f9991]" />
+          <Search size={17} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted" />
           <input
             autoFocus
             className="input py-3 pr-10"
-            placeholder="اكتب اسماً أو رقم هاتف أو مستند..."
+            placeholder="ابحث بالاسم أو الهاتف أو الرسالة أو رقم المستند..."
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
         </div>
         <div className="mt-3 max-h-96 overflow-y-auto">
-          {query && !results.length ? (
-            <EmptyState title="لا نتائج" description="جرّب جزءاً آخر من الاسم أو رقم الطلب." />
+          {query.trim().length >= 2 ? (
+            searching ? (
+              <p className="py-6 text-center text-xs text-muted">جارٍ البحث في كل مساحة العمل...</p>
+            ) : !hits.length ? (
+              <EmptyState title="لا نتائج مطابقة" description="جرّب كلمة أو جزءاً من رقم الهاتف أو المستند." />
+            ) : (
+              hits.map((result) => (
+                <button
+                  key={`${result.group}-${result.id}`}
+                  onClick={() => {
+                    router.push(result.href);
+                    onClose();
+                    setQuery("");
+                  }}
+                  className="flex w-full items-center justify-between gap-3 rounded-xl p-3 text-right transition hover:bg-[var(--surface-subtle)]"
+                >
+                  <span className="min-w-0">
+                    <span className="block truncate text-xs font-bold text-ink">{result.title}</span>
+                    <span className="mt-0.5 block truncate text-[10px] text-muted">{result.subtitle}</span>
+                  </span>
+                  <Badge tone="gray">{result.group}</Badge>
+                </button>
+              ))
+            )
           ) : (
-            results.map((result) => (
-              <button
-                key={`${result.href}-${result.id}`}
-                onClick={() => {
-                  router.push(result.href);
-                  onClose();
-                  setQuery("");
-                }}
-                className="flex w-full items-center gap-3 rounded-xl p-3 text-right transition hover:bg-[var(--surface-subtle)]"
-              >
-                <span className="flex size-9 items-center justify-center rounded-xl bg-[var(--success-bg)] text-emerald">
-                  <result.icon size={16} />
-                </span>
-                <span>
-                  <span className="block text-xs font-bold text-ink">{result.title}</span>
-                  <span className="mt-1 block text-[10px] text-muted">{result.subtitle}</span>
-                </span>
-              </button>
-            ))
-          )}
-          {!query && (
-            <div className="py-8 text-center text-xs leading-6 text-[#8b958e]">
-              مثال: «نون» أو «ذوق» أو «ORD-1048» أو «INV-2086»
+            <div>
+              <p className="mb-2 px-1 text-[11px] font-bold text-muted">إجراءات سريعة</p>
+              <div className="grid gap-1.5 sm:grid-cols-2">
+                {quickActions.map((qa) => (
+                  <button
+                    key={qa.label}
+                    onClick={() => {
+                      qa.action();
+                      onClose();
+                    }}
+                    className="flex items-center gap-2.5 rounded-xl border border-line p-2.5 text-right text-xs font-semibold text-ink transition hover:border-emerald/40 hover:bg-[var(--success-bg)]"
+                  >
+                    <qa.icon size={15} className="text-emerald" />
+                    {qa.label}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
         </div>
@@ -565,65 +592,75 @@ function GlobalSearch({ open, onClose }: { open: boolean; onClose: () => void })
 }
 
 function Notifications({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { data } = useWorkspace();
-  const alerts = [
-    ...data.tasks
-      .filter((item) => item.status !== "done" && ["urgent", "high"].includes(item.priority))
-      .map((item) => ({
-        id: item.id,
-        title: item.title,
-        description: `${item.assignedTo} · ${relativeTime(item.dueAt)}`,
-        href: "/dashboard/tasks",
-        status: item.priority,
-      })),
-    ...data.invoices
-      .filter((item) => item.kind === "invoice" && item.status === "overdue")
-      .map((item) => ({
-        id: item.id,
-        title: `فاتورة متأخرة ${item.documentNumber}`,
-        description: formatMoney(Number(item.total) - Number(item.paidAmount), data.company.currency),
-        href: "/dashboard/billing",
-        status: "overdue",
-      })),
-    ...data.conversations
-      .filter((item) => item.unreadCount > 0)
-      .map((item) => ({
-        id: item.id,
-        title: item.subject,
-        description: `${item.unreadCount} رسائل غير مقروءة`,
-        href: item.clientId ? `/dashboard/inbox?client=${item.clientId}` : "/dashboard/inbox",
-        status: "new",
-      })),
-  ];
+  const [items, setItems] = useState<Array<{ id: string; kind: string; title: string; body: string; href: string; readAt: string | null; createdAt: string }>>([]);
+
+  useEffect(() => {
+    if (!open) return;
+    void fetch("/api/notifications", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => setItems(j.notifications || []))
+      .catch(() => undefined);
+  }, [open]);
+
+  async function act(id: string | undefined, action: "read" | "handle" | "snooze" | "read_all") {
+    await fetch("/api/notifications", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, action }),
+    });
+    const res = await fetch("/api/notifications", { cache: "no-store" });
+    if (res.ok) setItems((await res.json()).notifications || []);
+  }
+
+  const kindLabel = (k: string) =>
+    k === "urgent" ? "عاجل" : k === "important" ? "مهم" : k === "recommendation" ? "توصية ذكية" : k === "reminder" ? "تذكير" : "معلوماتي";
+  const kindTone = (k: string) =>
+    k === "urgent" ? "red" : k === "important" ? "amber" : k === "recommendation" ? "lime" : "green";
+
   return (
-    <Modal open={open} onClose={onClose} title="مركز الانتباه" description="تنبيهات مشتقة من بياناتك الحالية، وليست إشعارات وهمية.">
+    <Modal open={open} onClose={onClose} title="مركز الإشعارات الذكي" description="تنبيهات مجمّعة بدون تكرار، مرتبة حسب الأهمية وقابلة للتحويل المباشر لإجراء.">
       <div className="p-4">
-        {alerts.length ? (
+        {items.length > 0 && (
+          <div className="mb-3 flex justify-end">
+            <Button size="sm" variant="ghost" onClick={() => act(undefined, "read_all")}>
+              تعليم الكل كمقروء
+            </Button>
+          </div>
+        )}
+        {items.length ? (
           <div className="space-y-2">
-            {alerts.map((alert) => (
-              <Link
-                key={`${alert.href}-${alert.id}`}
-                href={alert.href}
-                onClick={onClose}
-                className="flex items-center gap-3 rounded-xl border border-line bg-surface p-3 transition hover:bg-[var(--surface-hover)]"
+            {items.map((alert) => (
+              <div
+                key={alert.id}
+                className={`rounded-xl border border-line p-3 transition ${alert.readAt ? "bg-surface/60 opacity-80" : "bg-surface"}`}
               >
-                <span className="flex size-9 items-center justify-center rounded-xl bg-[var(--warning-bg)] text-[var(--warning)]">
-                  <Bell size={15} />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs font-bold text-ink">{alert.title}</span>
-                  <span className="mt-1 block text-[10px] text-muted">{alert.description}</span>
-                </span>
-                <StatusBadge status={alert.status} />
-              </Link>
+                <div className="flex items-start justify-between gap-2">
+                  <Link href={alert.href} onClick={onClose} className="min-w-0 flex-1">
+                    <span className="block text-xs font-bold text-ink hover:text-emerald">{alert.title}</span>
+                    <span className="mt-1 block text-[11px] leading-5 text-muted">{alert.body}</span>
+                  </Link>
+                  <Badge tone={kindTone(alert.kind)}>{kindLabel(alert.kind)}</Badge>
+                </div>
+                <div className="mt-2 flex items-center justify-between text-[10px] text-muted">
+                  <span>{relativeTime(alert.createdAt)}</span>
+                  <div className="flex gap-2">
+                    <button onClick={() => act(alert.id, "snooze")} className="hover:text-ink">
+                      تأجيل 4 س
+                    </button>
+                    <button onClick={() => act(alert.id, "handle")} className="font-semibold text-emerald hover:underline">
+                      تم التعامل
+                    </button>
+                  </div>
+                </div>
+              </div>
             ))}
           </div>
         ) : (
           <EmptyState icon={<Bell />} title="لا تنبيهات عاجلة" description="كل المهام والرسائل والفواتير تحت السيطرة." />
         )}
-        <div className="mt-4 flex items-center justify-center gap-2 border-t border-line pt-4 text-[10px] text-[#929b94]">
+        <div className="mt-4 flex items-center justify-center gap-2 border-t border-line pt-4 text-[10px] text-muted">
           <CircleHelp size={13} />
-          يمكنك تشغيل فحص التذكيرات من صفحة الفوترة.
+          يتم تجميع التنبيهات المتشابهة ومنع تكرارها تلقائياً يومياً.
         </div>
       </div>
     </Modal>

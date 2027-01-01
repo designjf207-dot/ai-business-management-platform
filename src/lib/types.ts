@@ -78,13 +78,19 @@ export type ResourceName =
 
 export type Section =
   | "overview"
+  | "my-day"
   | "inbox"
   | "clients"
+  | "pipeline"
   | "orders"
   | "billing"
+  | "finance"
   | "calendar"
   | "tasks"
   | "reports"
+  | "intelligence"
+  | "automation"
+  | "tools"
   | "settings";
 
 export const numberValue = (value: string | number) => Number(value || 0);
